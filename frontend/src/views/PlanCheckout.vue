@@ -122,7 +122,7 @@ async function submitCheckout() {
     <form @submit.prevent="submitCheckout">
       <!-- Standard plan -->
       <div class="standard">
-        <p class="lead">スタンダードプランでは<br>すべての機能がご利用いただけます</p>
+        <p class="lead">スタンダードプランでは<br>本人確認後にメッセージを続けられます</p>
 
         <div class="standard__wrap">
           <!-- 複数パック -->
@@ -209,6 +209,7 @@ async function submitCheckout() {
           <h2>PLUS PROFILE</h2>
           <h3>追加オプション</h3>
         </div>
+        <p class="small text-muted">本人確認済みでマッチが成立し、公開を許可したお相手のプラスプロフィールを閲覧できます。</p>
 
         <p class="text-center my-4">ご要望にお答えして<br>深い部分までわかる追加オプションを導入しました</p>
 
@@ -302,7 +303,7 @@ async function submitCheckout() {
             <li>お相手に「いいね！」をする</li>
             <li>「いいね！」をくれた方とマッチングする ( 無制限 )</li>
             <li>非表示機能</li>
-            <li>初回メッセージ１通のみ</li>
+            <li>マッチ成立・本人確認後に初回メッセージ1通</li>
           </ul>
           <p class="free-note">※ フリープランでは上記機能のみご利用いただけます（0円/月）</p>
         </div>

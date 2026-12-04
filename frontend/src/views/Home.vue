@@ -1,6 +1,7 @@
 <!-- src/views/Home.vue -->
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { termsUrl, privacyUrl, salesDisclosureUrl } from '@/legalLinks'
 import { useRouter, useRoute } from 'vue-router'
 import { Splide, SplideSlide } from '@splidejs/vue-splide'
 import { AutoScroll } from '@splidejs/splide-extension-auto-scroll'
@@ -318,7 +319,7 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
                     <li>お相手に「いいね！」をする</li>
                     <li>「いいね！」をくれた方とマッチングする ( 無制限 )</li>
                     <li>非表示機能</li>
-                    <li>初回メッセージ１通のみ</li>
+                    <li>マッチ成立・本人確認後に初回メッセージ1通</li>
                   </ul>
                 </div>
               </div>
@@ -329,7 +330,7 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
         <div class="standard-area">
           <div class="catch">
             わずらわしいポイントはありません。<br>
-            有料プランは<br class="d-md-none">すべての機能がご利用いただけます。
+            スタンダードプランは<br class="d-md-none">本人確認後にメッセージを続けられます。
           </div>
 
           <div class="plan">
@@ -432,7 +433,7 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
     <section class="security container" id="security">
       <div class="container">
         <div class="mainTitle">セキュリティ</div>
-        <div class="subtitle">GPSを使っているからこそ、セキュリティは万全。<br>安心してご利用ください。</div>
+        <div class="subtitle">本人確認、通報、ブロックの機能を用意しています。</div>
         <div class="security__wrap">
           <div class="box"><img src="/img/sc1.webp" alt=""><span>プライバシー<br>守ります</span></div>
           <div class="box"><img src="/img/sc2.webp" alt=""><span>悪質ユーザー<br>取り締まり</span></div>
@@ -465,8 +466,8 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
           </button>
           <div id="faq1" class="collapse mt-2">
             <p>
-              EXMATCHは婚活専用マッチングサイトなので、安心感を重視し男女ともに一定の情報の開示が必要になります。<br>
-              無料プランや初期登録は6項目で登録できますが、有料プランにお申込みの際はより細かな項目にご記入いただきます。<br>
+              ユーザー名、メールアドレス、パスワードで登録し、メール確認後に相手を探せます。<br>
+              プロフィールや書類はあとから登録できます。メッセージ送信には、マッチ成立と本人確認の承認が必要です。<br>
               証明書類など開示レベルに応じてランクバッチも表記され、安心度が一目で分かる配慮もしています。
             </p>
           </div>
@@ -512,7 +513,7 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
           </button>
           <div id="faq3" class="collapse mt-2">
             <p>
-              運転免許証・マイナンバーカード・年収証明（男性）・資格証明書（職業により）・独身証明書などの写真データをご提出ください。
+              提出できる書類と審査状況は、プロフィール編集画面で確認できます。
             </p>
           </div>
         </div>
@@ -565,7 +566,7 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
 
       <!-- 6 -->
       <div class="box">
-        <div class="q"><div class="title">プロフィール写真は何枚まで掲載できますか？　また、プランによってボカシはありますか？</div></div>
+        <div class="q"><div class="title">プロフィール写真は何枚まで掲載できますか？</div></div>
         <div class="a">
           <button
             type="button"
@@ -575,12 +576,11 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
             aria-expanded="false"
             aria-controls="faq6"
           >
-            <span>写真枚数とボカシ<IconChevronRight /></span>
+            <span>掲載できる写真の枚数<IconChevronRight /></span>
           </button>
           <div id="faq6" class="collapse mt-2">
             <p>
-              １枚まで掲載できます（カメラマン撮影が理想）。現在、複数枚写真をアップできるようアップデート中です。バストショットや全身などバリエーションを付けると印象が上がります。<br>
-              LCIQのポイント、スクリーンショットを設定していない方は、写真にボカシが入ります。
+              5枚まで掲載できます。プロフィール編集で先頭にした写真がメイン画像になります。
             </p>
           </div>
         </div>
@@ -692,7 +692,7 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
           </button>
           <div id="faq11" class="collapse mt-2">
             <p>
-              月会費以外は一切かかりません。安心してステキな出会いを楽しんでください。
+              成婚時の追加料金はありません。有料プランと追加オプションの料金は購入画面でご確認ください。
             </p>
           </div>
         </div>
@@ -711,30 +711,19 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
         EXMATCHよりも手厚くしっかりサポートを受けながら結婚を考えたい方は<br>
         ぜひご検討ください。
       </h2>
-      <a href="#"><img src="/img/banner1.webp" alt=""></a>
+      <a href="https://exmarry.jp/"><img src="/img/banner1.webp" alt="結婚相談所EXMarry"></a>
     </section>
 
     <!-- footer -->
     <footer class="footer-home">
       <div class="container">
-        <div class="sns">
-          <a class="youtube" href="#" target="_blank"><img src="/img/sns-youtube.webp" alt=""></a>
-          <a class="tiktok"  href="#" target="_blank"><img src="/img/sns-tiktok.webp"  alt=""></a>
-        </div>
         <div class="footer-home__wrap">
           <ul>
-            <li><a href="/">会社概要</a></li>
-            <li><a href="/">利用規約</a></li>
-            <li><a href="/">安心・安全の取り組みとガイド</a></li>
-            <li><a href="/">コミュニティガイドライン</a></li>
-            <li><a href="/">プライバシーポリシー</a></li>
-            <li><a href="/">クッキーポリシー</a></li>
-            <li><a href="/">クッキー設定</a></li>
-            <li><a href="/">特定商取引法に基づく表示</a></li>
-            <li><a href="/">ヘルプ</a></li>
-            <li><a href="/">法人･自治体向けサービス</a></li>
-            <li><a href="/">採用サイト</a></li>
-            <li><a href="/">記事提供元一覧</a></li>
+            <li><a href="https://j-mz.jp/">会社概要</a></li>
+            <li v-if="termsUrl"><a :href="termsUrl">利用規約</a></li>
+            <li v-if="privacyUrl"><a :href="privacyUrl">プライバシーポリシー</a></li>
+            <li v-if="salesDisclosureUrl"><a :href="salesDisclosureUrl">特定商取引法に基づく表示</a></li>
+            <li><router-link to="/contact">お問い合わせ</router-link></li>
           </ul>
         </div>
         <div class="logo"><a href="/"><img src="/img/logo.svg" alt="Logo"></a></div>

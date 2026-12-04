@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from payments.models import ProcessedWebhookEvent, Payment
 
@@ -90,3 +90,25 @@ class WebhookIdempotencyTestCase(TestCase):
         other = User.objects.create_user(username="other-buyer")
         api.force_authenticate(user=other)
         self.assertEqual(api.get("/api/payments/status/", {"session_id": "cs_test_paid"}).data["status"], "pending")
+
+
+    @override_settings(CAMPAIGN_BONUS_ACTIVE=False)
+    def test_checkout_duration_keeps_purchased_bonus_after_campaign_ends(self):
+        from dateutil.relativedelta import relativedelta
+        from django.utils import timezone
+        event = {
+            "id": "evt_bonus",
+            "type": "checkout.session.completed",
+            "data": {"object": {
+                "id": "cs_test_bonus",
+                "client_reference_id": str(self.user.pk),
+                "payment_status": "paid",
+                "metadata": {"plan": "standard_3m", "plan_months": "4"},
+            }},
+        }
+        before = timezone.now()
+        with patch("payments.views.stripe.Webhook.construct_event", return_value=event):
+            result = self.client.post("/payments/webhook/", data=b"{}", content_type="application/json")
+        self.assertEqual(result.status_code, 200)
+        self.user.userprofile.refresh_from_db()
+        self.assertGreaterEqual(self.user.userprofile.plan_expiry, before + relativedelta(months=4))

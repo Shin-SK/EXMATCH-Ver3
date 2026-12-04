@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { register } from '@/api'
+import { termsUrl, privacyUrl } from '@/legalLinks'
 import { IconEye, IconEyeOff } from '@tabler/icons-vue'
 
 const route  = useRoute()
@@ -90,8 +91,8 @@ async function submit(){
       </button>
     </form>
 
-    <p v-if="!ok" class="text-muted small mt-3">
-      登録ボタンを押すことで、利用規約とプライバシーポリシーに同意したものとみなされます。
+    <p v-if="!ok && termsUrl && privacyUrl" class="text-muted small mt-3">
+      登録前に<a :href="termsUrl">利用規約</a>と<a :href="privacyUrl">プライバシーポリシー</a>をご確認ください。
     </p>
     </div>
   </div>

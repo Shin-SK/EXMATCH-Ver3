@@ -33,11 +33,13 @@ const form = reactive({
   blood_type: '',
   gender: '',
   sexual_object_pref: '',
+  share_plus_profile: false,
 })
 
 // カスタム項目定義＆値
 const fields = ref([])                         // GET /profile-fields/
-const customVals = ref({})                     // GET /me/custom-fields/ → { values:{} }
+const customVals = ref({})
+const savedCustomValues = ref({})
 const isCheckbox = (f) => f.field_type === 'checkbox'
 const isRadio    = (f) => f.field_type === 'radio'
 const isSelect   = (f) => f.field_type === 'select'
@@ -46,6 +48,7 @@ const isText     = (f) => f.field_type === 'text'
 // 本人確認
 const verifsRaw = ref([])
 const verificationError = ref('')
+const saveError = ref('')
 const vMap = computed(() => {
   const m = {}
   for (const v of verifsRaw.value) {
@@ -78,6 +81,7 @@ async function loadAll() {
       blood_type: meData.blood_type || '',
       gender: meData.gender || '',
       sexual_object_pref: meData.sexual_object_pref || '',
+      share_plus_profile: Boolean(meData.share_plus_profile),
     })
 
     // 動的フィールド
@@ -85,7 +89,8 @@ async function loadAll() {
     fields.value = listify(defs)
 
     const vals = await fetchMyCustomFields()
-    customVals.value = vals?.values || {}
+    savedCustomValues.value = { ...vals?.values }
+    customVals.value = { ...savedCustomValues.value }
 
     for (const f of fields.value) {
       const k = f.field_key
@@ -134,6 +139,7 @@ onActivated(() => {
 // 保存：固定 + 動的
 async function saveAll() {
   busy.value = true
+  saveError.value = ''
   try {
     // 固定
     await updateMe({ ...form })
@@ -147,16 +153,15 @@ async function saveAll() {
         if (Array.isArray(v)) v = v.filter(Boolean).join(',')
         else if (typeof v === 'string') v = v.split(',').map(s => s.trim()).filter(Boolean).join(',')
       }
-      payload[k] = v
+      if (v !== (savedCustomValues.value[k] ?? '')) payload[k] = v
     }
-    await updateMyCustomFields(payload)
+    if (Object.keys(payload).length) await updateMyCustomFields(payload)
 
-    alert('保存しました！')
     router.push({ name: 'mypage' })
     return
   } catch (e) {
     const detail = e?.response?.data?.detail
-    alert(detail || '保存に失敗しました')
+    saveError.value = typeof detail === 'string' ? detail : '保存に失敗しました。入力内容を確認してください。'
     console.error(e)
   } finally {
     busy.value = false
@@ -465,9 +470,14 @@ async function onVerifyDelete(pk) {
     </div> -->
 
     <!-- プラスプロフィール -->
-    <!-- <div class="card mb-3">
+    <div v-if="fields.some(field => field.category === 'plus')" class="card mb-3">
       <div class="card-header fw-bold">プラスプロフィール</div>
       <div class="card-body row g-3">
+        <label class="form-check ms-2">
+          <input v-model="form.share_plus_profile" class="form-check-input" type="checkbox">
+          <span class="form-check-label">プラスプロフィールを公開する</span>
+        </label>
+        <p class="small text-muted mb-0">本人確認済みで、マッチが成立し、追加オプションを利用中の相手だけが確認できます。</p>
         <template v-for="f in fields" :key="f.field_key">
           <div class="col-12" v-if="f.category === 'plus'">
             <label class="form-label">{{ f.field_label }}</label>
@@ -524,7 +534,7 @@ async function onVerifyDelete(pk) {
           プラスプロフィール項目はありません。
         </p>
       </div>
-    </div> -->
+    </div>
 
     <!-- 本人確認 -->
     <div class="card mb-3">
@@ -566,6 +576,7 @@ async function onVerifyDelete(pk) {
     </div>
 
     <div class="d-grid">
+      <p v-if="saveError" role="alert" class="alert alert-danger">{{ saveError }}</p>
       <button class="btn btn-primary" :disabled="busy" @click="saveAll">
         {{ busy ? '保存中…' : '保存する' }}
       </button>

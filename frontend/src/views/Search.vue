@@ -10,7 +10,7 @@ const router = useRouter()
 const f = reactive({
 	radius:'', lat:'', lon:'',
 	q:'', gender:'', plan:'',
-	has_image:false, verified:false, has_plus:false,
+	has_image:false, verified:false,
 	age_min:'', age_max:'', area:'',
 	lciq_min:'', lciq_max:'',
 })
@@ -129,7 +129,6 @@ const activeChips = computed(() => {
 	if (ageLabel.value !== '指定なし') arr.push({ key:'age', label: ageLabel.value })
 	if (f.gender) arr.push({ key:'gender', label: genderLabel.value })
 	if (selectedLciq.value !== '指定なし') arr.push({ key:'lciq', label: 'LCIQ ' + selectedLciq.value })
-	if (f.has_plus) arr.push({ key:'has_plus', label: 'プラスプロフ' })
 	if (f.has_image) arr.push({ key:'has_image', label: '写真あり' })
 	if (f.verified) arr.push({ key:'verified', label: '本人確認済' })
 	if (f.area) arr.push({ key:'area', label: f.area })
@@ -143,7 +142,6 @@ function removeChip(key) {
 		case 'age': ageMin.value=AGE_MIN; ageMax.value=AGE_MAX; f.age_min=''; f.age_max=''; break
 		case 'gender': f.gender=''; break
 		case 'lciq': selectedLciq.value='指定なし'; f.lciq_min=''; f.lciq_max=''; break
-		case 'has_plus': f.has_plus=false; break
 		case 'has_image': f.has_image=false; break
 		case 'verified': f.verified=false; break
 		case 'area': f.area=''; break
@@ -160,7 +158,6 @@ function buildParams() {
 	if (f.gender) p.gender = f.gender
 	if (f.has_image) p.has_image = '1'
 	if (f.verified) p.verified = '1'
-	if (f.has_plus) p.has_plus = '1'
 	if (f.age_min) p.age_min = f.age_min
 	if (f.age_max) p.age_max = f.age_max
 	if (f.area) p.area = f.area
@@ -210,7 +207,7 @@ function applySheet() {
 function resetAll() {
 	Object.assign(f, {
 		radius:'', lat:'', lon:'', q:'', gender:'', plan:'',
-		has_image:false, verified:false, has_plus:false,
+		has_image:false, verified:false,
 		age_min:'', age_max:'', area:'',
 		lciq_min:'', lciq_max:'',
 	})
@@ -415,7 +412,6 @@ onMounted(async () => {
 						<section class="sec">
 							<div class="sec-label">こだわり</div>
 							<div class="chips">
-								<button class="chip" :class="{ active: f.has_plus }" @click="toggleFilter('has_plus')">プラスプロフィール</button>
 								<button class="chip" :class="{ active: f.has_image }" @click="toggleFilter('has_image')">写真あり</button>
 								<button class="chip" :class="{ active: f.verified }" @click="toggleFilter('verified')">本人確認済み</button>
 							</div>

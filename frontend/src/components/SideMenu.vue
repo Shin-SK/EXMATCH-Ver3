@@ -1,7 +1,6 @@
 <script setup>
 import { watch, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from '@/api'
 import { useAuth } from '@/stores/useAuth'
 import SlideOver from '@/components/SlideOver.vue'
 
@@ -20,12 +19,9 @@ const open = computed({
 watch(() => route.fullPath, () => { open.value = false })
 
 async function doLogout() {
-	try { await api.post('auth/logout/') } catch {}
-	try { localStorage.removeItem('token') } catch {}
-	if (api?.defaults?.headers?.common) delete api.defaults.headers.common.Authorization
-	try { auth.token = ''; auth.user = null } catch {}
+	try { await auth.logout() } catch {}
 	open.value = false
-	router.replace('/home')
+	await router.replace('/home')
 }
 </script>
 

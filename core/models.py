@@ -83,6 +83,7 @@ class UserProfile(models.Model):
                      upload_to="lciq", blank=True, null=True)
     plan_expiry = models.DateTimeField(blank=True, null=True)
     option_expiry = models.DateTimeField(blank=True, null=True)
+    share_plus_profile = models.BooleanField(default=False)
     date_of_birth    = models.DateField(blank=True, null=True)
     main_area = models.CharField(max_length=100, blank=True, null=True)
     latitude = models.FloatField(blank=True, null=True)
@@ -461,6 +462,7 @@ class Report(models.Model):
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="reports_received")
+    anonymous = models.BooleanField(default=False)
     reason     = models.CharField(max_length=20, choices=settings.REPORT_REASONS)
     comment    = models.TextField(blank=True)
     status     = models.CharField(

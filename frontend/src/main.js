@@ -3,10 +3,6 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { router } from './router'
 
-import { api } from '@/api'
-const t = localStorage.getItem('token')
-if (t) api.defaults.headers.common.Authorization = `Token ${t}`
-
 import { registerSW } from 'virtual:pwa-register'
 registerSW({ immediate: true })
 
@@ -26,9 +22,9 @@ import '@/styles/main.scss'
 
 
 const app = createApp(App)
+app.use(createPinia())
 app.use(router)
 app.use(pickAvatar)
-app.use(createPinia())
 
 //tabler
 app.component('IconMapPin', IconMapPin)

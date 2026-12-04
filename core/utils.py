@@ -33,13 +33,22 @@ def get_matched_users(user):
 
 def geocode_address(address):
     api_key = os.getenv("GOOGLE_MAPS_API_KEY", "")
-    url = f"https://maps.googleapis.com/maps/api/geocode/json?address={address}&key={api_key}"
-    resp = requests.get(url)
-    data = resp.json()
-    if data['status'] == 'OK':
-        location = data['results'][0]['geometry']['location']
-        return (location['lat'], location['lng'])
-    return (None, None)
+    if not address or not api_key:
+        return None, None
+    try:
+        response = requests.get(
+            "https://maps.googleapis.com/maps/api/geocode/json",
+            params={"address": address, "key": api_key},
+            timeout=4,
+        )
+        response.raise_for_status()
+        data = response.json()
+        if data.get("status") == "OK" and data.get("results"):
+            location = data["results"][0]["geometry"]["location"]
+            return location["lat"], location["lng"]
+    except (requests.RequestException, KeyError, ValueError):
+        pass
+    return None, None
 
 
 def haversine_distance(lat1, lon1, lat2, lon2):
@@ -174,3 +183,20 @@ def register_like(sender, receiver):
         forward.status = "matched"
         forward.save(update_fields=["status"])
     return True
+
+
+def can_view_plus_profile(viewer, target):
+    if (
+        viewer.user_id == target.user_id
+        or not target.share_plus_profile
+        or not viewer.has_option
+        or not viewer.is_verified
+        or not target.is_verified
+        or conversation_is_blocked(viewer.user, target.user)
+    ):
+        return False
+    return Match.objects.filter(
+        Q(from_user_id=viewer.user_id, to_user_id=target.user_id)
+        | Q(from_user_id=target.user_id, to_user_id=viewer.user_id),
+        status="matched",
+    ).exists()

@@ -1,6 +1,5 @@
 // src/api.js
 import axios from 'axios'
-import { router } from '@/router'
 
 const BASE = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8000/api/'
 if (!/\/api\/?$/.test(BASE)) console.warn('[api] VITE_API_BASE は /api/ で終わらせてください:', BASE)
@@ -18,20 +17,23 @@ api.interceptors.request.use(cfg => {
 
 // 期限切れでログイン画面へ
 
-let _authKickInProgress = false
+let authRedirectInProgress = false
 
 api.interceptors.response.use(
   r => r,
   err => {
     const st = err?.response?.status
-    if (st === 401) {
+    const sentToken = err.config?.headers?.Authorization
+    const currentToken = localStorage.getItem('token')
+    if (st === 401 && currentToken && sentToken === `Token ${currentToken}`) {
       // 失効・不正トークンは即破棄
       localStorage.removeItem('token')
       delete api.defaults.headers.common.Authorization
 
       // 今いる場所を next に積んでログインへ
       const here = window.location.pathname + window.location.search
-      if (window.location.pathname !== '/login') {
+      if (!authRedirectInProgress && window.location.pathname !== '/login') {
+        authRedirectInProgress = true
         window.location.assign(`/login?next=${encodeURIComponent(here)}`)
       }
     }

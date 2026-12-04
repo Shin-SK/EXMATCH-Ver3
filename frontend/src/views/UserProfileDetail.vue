@@ -127,6 +127,17 @@ watch(() => route.params.uid, v => { uid.value = String(v); load() })
 
     <template v-else>
       <ProfileCard :user="prof" />
+      <section v-if="prof?.plus_profile?.length" class="card my-3">
+        <div class="card-body">
+          <h4 class="h6">プラスプロフィール</h4>
+          <dl class="mb-0">
+            <div v-for="field in prof.plus_profile" :key="field.label" class="mb-2">
+              <dt>{{ field.label }}</dt>
+              <dd class="mb-0">{{ field.value }}</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
       <p v-if="actionError" role="alert" class="alert alert-danger">{{ actionError }}</p>
 
       <!-- アクション -->

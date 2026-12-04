@@ -308,7 +308,7 @@ STRIPE_ENDPOINT_SECRET = os.getenv("STRIPE_ENDPOINT_SECRET")
 CAMPAIGN_BONUS_ACTIVE = True
 OPTION_DISCOUNT_ACTIVE = True
 
-# --- 垢BAN通報 -------------------------------
+# --- 通報 -------------------------------
 REPORT_REASONS = [
 	("abuse",   "暴言・ハラスメント"),
 	("spam",    "スパム行為"),
@@ -316,7 +316,6 @@ REPORT_REASONS = [
 	("harass",  "ストーカー・しつこい連絡"),
 	("illegal", "違法・不適切コンテンツ"),
 ]
-REPORT_BAN_THRESHOLD = 4
 
 
 # --- セキュリティヘッダー (本番向け) -------------------------------

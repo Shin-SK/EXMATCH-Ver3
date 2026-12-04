@@ -8,7 +8,7 @@ from rest_framework import status
 
 # 既存の価格テーブルを使い回し
 from .models import Payment
-from .views import PLAN_PRICE, OPTION_PRICE, OPTION_PRICE_HALF
+from .views import PLAN_PRICE, OPTION_PRICE, OPTION_PRICE_HALF, checkout_metadata
 
 class PaymentsCheckoutAPI(APIView):
     permission_classes = [IsAuthenticated]
@@ -44,7 +44,7 @@ class PaymentsCheckoutAPI(APIView):
             line_items=line_items,
             success_url=f"{settings.FRONTEND_BASE_URL}/plan/success?session_id={{CHECKOUT_SESSION_ID}}",
             cancel_url=f"{settings.FRONTEND_BASE_URL}/plan/checkout",
-            metadata={"plan": plan, "option": (options[0] if options else "")},
+            metadata=checkout_metadata(plan, options[0] if options else None),
         )
         return Response({"url": session.url}, status=status.HTTP_201_CREATED)
 

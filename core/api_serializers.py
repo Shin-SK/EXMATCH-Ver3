@@ -52,7 +52,7 @@ class ProfileSerializer(serializers.ModelSerializer):
             "nickname","bio","main_area","date_of_birth",
             "age","profile_image_url","photos","lciq_image_url",
             "blood_type","gender","sexual_object_pref",
-            "plan","plan_expiry","option_expiry",
+            "plan","plan_expiry","option_expiry","share_plus_profile",
             "lciq_score","id_doc_verified",
             "latitude","longitude",
             "verification_badge","verification_count",
@@ -146,9 +146,9 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
     blood_type         = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     gender             = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     sexual_object_pref = serializers.CharField(required=False, allow_null=True, allow_blank=True)
-    main_area          = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    main_area          = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=100)
     bio                = serializers.CharField(required=False, allow_null=True, allow_blank=True)
-    nickname           = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    nickname           = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=50)
 
     class Meta:
         model = UserProfile
@@ -156,7 +156,7 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
             "nickname","bio","main_area","date_of_birth",
             "blood_type","gender","sexual_object_pref",
             "latitude","longitude",
-            "lciq_score",                     # ★任意を保存できるように追加
+            "lciq_score", "share_plus_profile",
         )
 
     def to_internal_value(self, data):
@@ -176,10 +176,9 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         lon_given    = "longitude" in validated_data
         if area_changed and not (lat_given and lon_given):
             lat, lon = geocode_address(validated_data["main_area"])
-            if lat is not None and lon is not None:
-                instance.latitude  = lat
-                instance.longitude = lon
-                instance.save(update_fields=["latitude","longitude"])
+            instance.latitude = lat
+            instance.longitude = lon
+            instance.save(update_fields=["latitude", "longitude"])
         return res
     
 

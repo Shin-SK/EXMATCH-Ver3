@@ -289,7 +289,7 @@ class VerificationSubmissionAdmin(CSVOnlyAdmin):
 @admin.register(Report)
 class ReportAdmin(CSVOnlyAdmin):
     resource_classes = [ReportResource]
-    list_display = ("reported","reporter","reason","status","created_at")
+    list_display = ("reported","reporter","anonymous","reason","status","created_at")
 
 
 @admin.register(Block)

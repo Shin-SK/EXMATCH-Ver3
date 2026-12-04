@@ -1,10 +1,7 @@
-import logging
-
 from django.db import transaction
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.utils import timezone
-from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.auth import get_user_model
 
@@ -12,7 +9,6 @@ from core.models import Match, Message, UserProfile, VerificationSubmission, Rep
 from notifications.models import Notification
 from notifications.utils import send_notification_email
 
-logger = logging.getLogger(__name__)
 
 
 
@@ -210,70 +206,22 @@ def notify_verification_events(sender, instance, created, **kwargs):
 
 
 @receiver(post_save, sender=Report)
-def handle_report(sender, instance, created, **kw):
-	if not created:
-		return
-
-	# --- 通報者へ安心メール -------------------------
-	send_notification_email(
-		user     = instance.reporter,
-		template = "report_submitted",
-		context  = {"user": instance.reporter, "now": timezone.now()},
-	)
-
-	admin = get_user_model().objects.filter(is_superuser=True).first()
-
-	Notification.objects.create(
-		user   = admin,
-		target = instance,
-		verb   = "new_report",
-		text   = f"{instance.reported} が通報されました ({instance.reason})",
-	)
-
-	# 原子性保証: 通報数カウントとBAN判定を同一トランザクションで実行
-	with transaction.atomic():
-		# 対象ユーザーを行ロックして並行通報のレースを防止
-		User = get_user_model()
-		target = User.objects.select_for_update().get(pk=instance.reported_id)
-
-		count = Report.objects.filter(reported=target).count()
-		remain = settings.REPORT_BAN_THRESHOLD - count
-
-		if count < settings.REPORT_BAN_THRESHOLD:
-			send_notification_email(
-				user     = target,
-				template = "report_warning",
-				context  = {
-					"user"        : target,
-					"report_count": count,
-					"remain"      : max(remain, 0),
-					"now"         : timezone.now(),
-				},
-			)
-			return
-
-		# BAN済みなら二重処理しない
-		if not target.is_active:
-			logger.info("User %s already banned, skipping", target.pk)
-			return
-
-		target.is_active = False
-		target.save(update_fields=["is_active"])
-
-		# BAN時にトークンも失効
-		try:
-			from rest_framework.authtoken.models import Token
-			Token.objects.filter(user=target).delete()
-			logger.info("Tokens invalidated for banned user %s", target.pk)
-		except Exception:
-			pass
-
-		Report.objects.filter(reported=target, status="PENDING")\
-			.update(status="ACTION_TAKEN")
-
-	send_notification_email(
-		user     = target,
-		template = "report_banned",
-		context  = {"user": target, "now": timezone.now()},
-	)
-	logger.warning("User %s banned after %d reports", target.pk, count)
+def handle_report(sender, instance, created, **kwargs):
+    if not created:
+        return
+    transaction.on_commit(lambda: send_notification_email(
+        user=instance.reporter,
+        template="report_submitted",
+        context={"user": instance.reporter, "now": timezone.now()},
+    ))
+    reviewers = get_user_model().objects.filter(is_superuser=True, is_active=True)
+    Notification.objects.bulk_create([
+        Notification(
+            user=reviewer,
+            content_type=ContentType.objects.get_for_model(Report),
+            object_id=instance.pk,
+            verb="new_report",
+            text="新しい通報が届きました。管理画面で内容を確認してください。",
+        )
+        for reviewer in reviewers
+    ])

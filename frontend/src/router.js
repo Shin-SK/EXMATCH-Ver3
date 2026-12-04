@@ -8,7 +8,7 @@ const routes = [
     path: '/',
     component: () => import('@/layouts/MainLayout.vue'),
     children: [
-      { path: '', redirect: '/mypage' },
+      { path: '', redirect: () => useAuth().isAuthed ? '/mypage' : '/home' },
       { path: 'mypage',     name: 'mypage',     component: () => import('@/views/MyPage.vue'),   meta:{ title:'MyPage' } },
       { path: 'search',      name: 'search',     component: () => import('@/views/Search.vue'), meta:{ title:'Search' } },
       { path: 'users/:uid', name: 'user-detail', component: () => import('@/views/UserProfileDetail.vue'), meta:{ title:'User' }, props:true },
@@ -48,40 +48,27 @@ router.afterEach((to) => {
 
 
 
-// src/router.js （beforeEach を一部差し替え）
 router.beforeEach(async (to) => {
   const auth = useAuth()
   if (!auth.token) auth.initFromStorage()
 
-  if (to.path === '/') {
-    return auth.isAuthed ? { path: '/mypage' } : { path: '/home' }
+  if (to.meta.requiresAuth !== false && !auth.isAuthed) {
+    return { name: 'login', query: { next: to.fullPath } }
   }
-  const need = to.meta?.requiresAuth !== false
-  if (need && !auth.isAuthed) {
-    return { path: '/home', query: { next: to.fullPath } }
+  if ((to.name === 'login' || to.name === 'signup') && auth.isAuthed) {
+    return { name: 'search' }
   }
-  if (to.path === '/login' && auth.isAuthed) {
-    return { path: '/mypage' }
-  }
-
-  // ★ここでスキップ判定
-  const skipOnboarding = to.meta?.skipOnboarding === true
-
-  if (auth.isAuthed && !skipOnboarding) {
+  if (auth.isAuthed && to.meta.skipOnboarding !== true) {
     const user = useUser()
     try {
       if (!user.me) await user.fetchMe()
-    } catch (e) {
-      const st = e?.response?.status
-      if (st === 401) {
-        const { useAuth } = await import('@/stores/useAuth')
-        const auth = useAuth()
-        auth.setToken('')  // ← localStorage と axios の両方をクリア
-        return { path:'/login', query:{ next: to.fullPath } }
+    } catch (error) {
+      if (error?.response?.status === 401) {
+        auth.setToken('')
+        return { name: 'login', query: { next: to.fullPath } }
       }
     }
   }
 })
-
 
 export default router

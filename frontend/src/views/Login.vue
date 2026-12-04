@@ -28,8 +28,9 @@ async function submit () {
   try {
     await auth.login(form.value.username, form.value.password) // dj-rest-auth /api/auth/login/
     const n = route.query.next
-    const next = Array.isArray(n) ? n[0] : (n || '/search')
-    router.push(next)
+    const candidate = Array.isArray(n) ? n[0] : n
+    const next = typeof candidate === 'string' && /^\/(?![\/\\])/.test(candidate) ? candidate : '/search'
+    await router.push(next)
   } catch (e) {
     err.value = 'ログインに失敗しました。ユーザー名/パスワードをご確認ください。'
     console.error(e?.response?.data || e)
@@ -47,8 +48,9 @@ async function submit () {
       <p v-if="route.query.verified === '0'" class="alert alert-warning">確認リンクをご利用いただけません。メールのリンクをご確認ください。</p>
       <form @submit.prevent="submit" novalidate>
         <div class="mb-3">
-          <label class="form-label">ユーザー名</label>
+          <label for="login-username" class="form-label">ユーザー名</label>
           <input
+            id="login-username"
             class="form-control"
             v-model.trim="form.username"
             autocomplete="username"
@@ -57,9 +59,10 @@ async function submit () {
           />
         </div>
         <div class="mb-3">
-          <label class="form-label">パスワード</label>
+          <label for="login-password" class="form-label">パスワード</label>
           <div class="position-relative">
             <input
+              id="login-password"
               :type="showPw ? 'text' : 'password'"
               class="form-control pe-5"
               v-model="form.password"
@@ -69,7 +72,7 @@ async function submit () {
             <button
               class="btn btn-outline-secondary position-absolute end-0 top-0 h-100 rounded-3 rounded-end pw-toggle"
               style="z-index: 9;"
-              type="button" @click="showPw = !showPw">
+              type="button" :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'" @click="showPw = !showPw">
               <IconEyeOff v-if="showPw" class="ms-1" />
               <IconEye v-else class="ms-1" />
             </button>

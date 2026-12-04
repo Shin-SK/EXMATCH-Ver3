@@ -12,7 +12,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django_filters.views import FilterView
 from django.utils import timezone
 from django.apps import apps
-from django.db.models import CharField, TextField, FloatField, DateTimeField, Exists, OuterRef, Subquery
+from django.db.models import Exists, OuterRef, Subquery
 from django.contrib.contenttypes.models import ContentType
 from core.mixins import identity_verified_required
 from django.shortcuts import render, redirect
@@ -30,7 +30,7 @@ from .filters import DynamicProfileFilter
 from .forms import ProfileEditForm, DynamicProfileFieldForm
 from .models import UserProfile, Match, Message, Footprint, ProfileFieldValue, ProfileField, VerificationSubmission, Report, Block
 from notifications.models import Notification
-from core.utils import get_matched_users, attach_normal_pfv, contains_ng, order_by_quality, conversation_is_blocked, lock_members, message_send_denial, register_like
+from core.utils import can_view_plus_profile, get_matched_users, attach_normal_pfv, contains_ng, order_by_quality, conversation_is_blocked, lock_members, message_send_denial, register_like
 
 
 @login_required
@@ -214,8 +214,10 @@ def profile_edit(request):
 
 @login_required
 def user_profile_detail(request, user_id):
-	target_user = get_user_model().objects.select_related('userprofile').get(id=user_id)
-	profile	 = target_user.userprofile
+	target_user = get_object_or_404(get_user_model().objects.select_related('userprofile'), id=user_id, is_active=True)
+	profile = target_user.userprofile
+	if profile.deleted_at or conversation_is_blocked(request.user, target_user):
+		raise Http404
 
 	# 足あと
 	if request.user != target_user:
@@ -233,16 +235,11 @@ def user_profile_detail(request, user_id):
 		"main_area": "居住地",
 	}
 
-	for field in profile._meta.get_fields():
-		if not isinstance(field, (CharField, TextField, FloatField, DateTimeField)):
-			continue
-		value = getattr(profile, field.name)
-		if value in (None, "", []):
-			continue
-		if field.choices:
-			value = dict(field.flatchoices).get(value, value)
-		label = FIELD_LABEL_MAP.get(field.name, field.verbose_name.title())
-		fixed_pairs.append((label, value))
+	for field_name, label in FIELD_LABEL_MAP.items():
+		field = profile._meta.get_field(field_name)
+		value = getattr(profile, field_name)
+		if value not in (None, ""):
+			fixed_pairs.append((label, dict(field.flatchoices).get(value, value)))
 
 	# ------------------------------------------------------------------
 	# ② 動的項目 → normal_pairs / plus_pairs
@@ -265,7 +262,7 @@ def user_profile_detail(request, user_id):
 
 	# プラス閲覧権を持つか？
 	viewer	= request.user.userprofile
-	show_plus = viewer.is_standard_plan() or viewer.has_option
+	show_plus = can_view_plus_profile(viewer, profile)
 
 	# --- いいね / マッチ状態 ---
 	is_liked = Match.objects.filter(

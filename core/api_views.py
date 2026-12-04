@@ -1,9 +1,7 @@
 # core/api_views.py
 from datetime import date, timedelta
-from io import BytesIO
 from uuid import uuid4
 
-from PIL import Image, ImageOps, UnidentifiedImageError
 from allauth.account.models import EmailAddress
 
 from django.conf import settings
@@ -50,8 +48,9 @@ from .models import (UserProfile, ProfilePhoto, Match, Message, Block, Footprint
 )
 from .api_serializers import (ProfileSerializer, PublicProfileSerializer, ProfileUpdateSerializer, ProfilePhotoSerializer, MatchSerializer, MessageSerializer, LikeReceivedSerializer, LikeSentSerializer, FootprintSerializer, UserBriefSerializer, ReportSerializer, VerificationSubmissionSerializer, ProfileFieldSerializer,
 )
+from .verification_images import normalize_verification_image
 from .compat import score_candidate
-from .utils import contains_ng, conversation_is_blocked, lock_members, message_send_denial, register_like
+from .utils import can_view_plus_profile, contains_ng, conversation_is_blocked, lock_members, message_send_denial, register_like
 
 User = get_user_model()
 
@@ -422,7 +421,15 @@ class ProfileDetailAPI(_Base):
         profile = get_object_or_404(
             visible_profiles(request.user).select_related("user"), user_id=user_id,
         )
-        return Response(PublicProfileSerializer(profile, context={"request": request}).data)
+        data = PublicProfileSerializer(profile, context={"request": request}).data
+        if can_view_plus_profile(request.user.userprofile, profile):
+            values = ProfileFieldValue.objects.filter(
+                user_profile=profile, field__category="plus",
+            ).exclude(value="").order_by("field_id").values("field__field_label", "value")
+            data["plus_profile"] = [
+                {"label": row["field__field_label"], "value": row["value"]} for row in values
+            ]
+        return Response(data)
 
 
 # --- チャット一覧（相手 × 最終メッセージ） ---
@@ -507,19 +514,25 @@ class ReportCreateAPI(_Base):
         # 理由の妥当性
         valid_reasons = {k for k,_ in getattr(settings, "REPORT_REASONS", [])}
         reason = data.get("reason")
-        if reason not in valid_reasons:
+        if not isinstance(reason, str) or reason not in valid_reasons:
             return Response({"detail": f"reasonは{sorted(valid_reasons)}から選択してください"}, status=400)
 
         reported = get_object_or_404(User._base_manager, id=reported_id)
-        anonymous = bool(data.get("anonymous", False))
+        if reported.pk == me.pk:
+            return Response({"detail": "自分自身は通報できません"}, status=400)
+        anonymous = data.get("anonymous") in (True, "true", "1")
+        comment = data.get("comment") or ""
+        if not isinstance(comment, str) or len(comment) > 2000:
+            return Response({"detail": "詳細は2000文字以内で入力してください"}, status=400)
 
         try:
             with transaction.atomic():
                 obj = Report.objects.create(
-                    reporter = None if anonymous else me,
+                    reporter = me,
+                    anonymous = anonymous,
                     reported = reported,
                     reason   = reason,
-                    comment  = data.get("comment","").strip()
+                    comment  = comment.strip()
                 )
         except IntegrityError:
             return Response(
@@ -546,18 +559,7 @@ class ReportsSentAPI(_Base):
 class ReportsReceivedAPI(_Base):
     """GET /api/reports/received/?page=1"""
     def get(self, request):
-        me = request.user
-        qs = (Report.objects
-              .select_related("reporter","reported","reporter__userprofile")
-              .filter(reported=me)
-              .order_by("-created_at"))
-        paginator = PageNumberPagination()
-        page = paginator.paginate_queryset(qs, request)
-        data = ReportSerializer(page, many=True, context={"request": request}).data
-        return paginator.get_paginated_response(data)
-
-
-
+        return Response({"detail": "通報は運営が確認します"}, status=410)
 
 
 # ---- 可変項目: 定義一覧 ----
@@ -595,20 +597,11 @@ class MeCustomFieldsAPI(_Base):
         if not updates:
             return Response({"detail": "更新対象がありません"}, status=400)
 
-        # required バリデーション
-        missing = []
-        for key, field in fields.items():
-            if field.required:
-                val = updates.get(key)
-                if val is None:
-                    # 送信されていない場合、既存値を確認
-                    existing = ProfileFieldValue.objects.filter(
-                        user_profile=prof, field=field
-                    ).values_list("value", flat=True).first()
-                    if not existing or not str(existing).strip():
-                        missing.append(field.field_label)
-                elif not str(val).strip():
-                    missing.append(field.field_label)
+        missing = [
+            fields[key].field_label
+            for key, value in updates.items()
+            if fields[key].required and not str(value).strip()
+        ]
         if missing:
             return Response({
                 "detail": f"必須項目が未入力です: {', '.join(missing)}",
@@ -670,15 +663,9 @@ class VerificationsAPI(_Base):
             return err
 
         try:
-            with Image.open(f) as source:
-                if source.format not in {"JPEG", "PNG", "WEBP"} or source.width * source.height > 24_000_000:
-                    return Response({"detail": "画像の形式またはサイズをご確認ください"}, status=400)
-                clean_image = ImageOps.exif_transpose(source).convert("RGB")
-                clean_image.thumbnail((2400, 2400))
-                image_bytes = BytesIO()
-                clean_image.save(image_bytes, format="JPEG", quality=90)
-        except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
-            return Response({"detail": "有効な画像を選択してください"}, status=400)
+            image_bytes = normalize_verification_image(f)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
 
         with transaction.atomic():
             get_user_model().objects.select_for_update().get(pk=me.pk, is_active=True)
@@ -692,7 +679,7 @@ class VerificationsAPI(_Base):
                 obj.submitted_at = timezone.now()
                 obj.save(update_fields=["status", "reviewer", "reviewed_at", "submitted_at"])
             VerificationDocument.objects.update_or_create(
-                submission=obj, defaults={"image": image_bytes.getvalue()},
+                submission=obj, defaults={"image": image_bytes},
             )
         return Response(VerificationSubmissionSerializer(obj).data, status=201)
 
@@ -718,6 +705,7 @@ class MeAvatarAPI(_Base):
     parser_classes = (MultiPartParser, FormParser)
     throttle_scope = "upload"
 
+    @transaction.atomic
     def post(self, request):
         f = request.FILES.get('image')
         if not f:
@@ -725,35 +713,39 @@ class MeAvatarAPI(_Base):
         err = _validate_image(f)
         if err:
             return err
-        me = request.user
+        me = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
         # メイン画像(order最小)があれば差し替え、なければ新規追加
         main = ProfilePhoto.objects.filter(user=me).order_by('order', 'created_at').first()
         if main:
+            old_storage, old_name = main.image.storage, main.image.name
             main.image = f
-            main.save(update_fields=['image', 'updated_at'])
+            main.save(update_fields=["image", "updated_at"])
+            if old_name and old_name != main.image.name:
+                transaction.on_commit(lambda: old_storage.delete(old_name), robust=True)
         else:
-            if ProfilePhoto.objects.filter(user=me).count() >= MAX_PHOTOS:
-                return Response({"detail": f"画像は最大{MAX_PHOTOS}枚です"}, status=400)
             ProfilePhoto.objects.create(user=me, image=f, order=0)
         ProfilePhoto.sync_main_to_profile(me)
         prof = me.userprofile
         prof.refresh_from_db()
         return Response(ProfileSerializer(prof, context={"request": request}).data, status=201)
 
+    @transaction.atomic
     def delete(self, request):
-        me = request.user
+        me = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
         main = ProfilePhoto.objects.filter(user=me).order_by('order', 'created_at').first()
         if main:
-            main.image.delete(save=False)
+            storage, name = main.image.storage, main.image.name
             main.delete()
             ProfilePhoto.compact_order(me)
             ProfilePhoto.sync_main_to_profile(me)
-        # 旧フィールドもクリア
-        prof = me.userprofile
-        if prof.profile_image:
-            prof.profile_image.delete(save=False)
-            prof.profile_image = None
-            prof.save(update_fields=["profile_image"])
+            if name:
+                transaction.on_commit(lambda: storage.delete(name), robust=True)
+        elif me.userprofile.profile_image:
+            profile = me.userprofile
+            storage, name = profile.profile_image.storage, profile.profile_image.name
+            profile.profile_image = None
+            profile.save(update_fields=["profile_image"])
+            transaction.on_commit(lambda: storage.delete(name), robust=True)
         return Response({"ok": True})
 
 
@@ -766,8 +758,9 @@ class MePhotosAPI(_Base):
         photos = ProfilePhoto.objects.filter(user=request.user).order_by('order', 'created_at')
         return Response(ProfilePhotoSerializer(photos, many=True, context={"request": request}).data)
 
+    @transaction.atomic
     def post(self, request):
-        me = request.user
+        me = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
         if ProfilePhoto.objects.filter(user=me).count() >= MAX_PHOTOS:
             return Response({"detail": f"画像は最大{MAX_PHOTOS}枚です"}, status=400)
 
@@ -790,11 +783,14 @@ class MePhotosAPI(_Base):
 class MePhotoDeleteAPI(_Base):
     """DELETE /api/me/photos/<id>/"""
 
+    @transaction.atomic
     def delete(self, request, pk):
-        me = request.user
+        me = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
         photo = get_object_or_404(ProfilePhoto.objects.filter(user=me), id=pk)
-        photo.image.delete(save=False)
+        storage, name = photo.image.storage, photo.image.name
         photo.delete()
+        if name:
+            transaction.on_commit(lambda: storage.delete(name), robust=True)
         ProfilePhoto.compact_order(me)
         ProfilePhoto.sync_main_to_profile(me)
         return Response({"ok": True})
@@ -803,15 +799,16 @@ class MePhotoDeleteAPI(_Base):
 class MePhotosReorderAPI(_Base):
     """POST /api/me/photos/reorder/  body: {"ordered_ids": [3, 1, 5]}"""
 
+    @transaction.atomic
     def post(self, request):
-        me = request.user
+        me = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
         ordered_ids = request.data.get('ordered_ids', [])
-        if not isinstance(ordered_ids, list):
+        if not isinstance(ordered_ids, list) or any(type(photo_id) is not int for photo_id in ordered_ids):
             return Response({"detail": "ordered_ids は配列で指定してください"}, status=400)
 
         # 自分の写真IDか検証
         my_ids = set(ProfilePhoto.objects.filter(user=me).values_list('id', flat=True))
-        if set(ordered_ids) != my_ids:
+        if len(ordered_ids) != len(my_ids) or set(ordered_ids) != my_ids:
             return Response({"detail": "ordered_ids が画像一覧と一致しません"}, status=400)
 
         ProfilePhoto.reorder(me, ordered_ids)

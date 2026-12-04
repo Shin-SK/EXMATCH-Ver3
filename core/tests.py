@@ -1,6 +1,8 @@
-from io import BytesIO
-from datetime import date
+from io import BytesIO, StringIO
+from datetime import date, timedelta
 from unittest.mock import patch
+from django.core.management import call_command
+from django.core.management.base import CommandError
 
 from PIL import Image
 from allauth.account.models import EmailAddress
@@ -14,7 +16,7 @@ from rest_framework.test import APIClient
 
 from core.models import (
     UserProfile, ProfilePhoto, ProfileField, ProfileFieldValue,
-    Block, Match, Message, VerificationSubmission, VerificationDocument,
+    Block, Match, Message, Report, VerificationSubmission, VerificationDocument,
     MatchingRuleSet, MatchingRule,
 )
 from core.compat import score_candidate
@@ -357,6 +359,13 @@ class ProfilePhotoTestCase(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(ProfilePhoto.objects.filter(user=self.user).count(), 0)
 
+    def test_deleting_first_photo_preserves_next_main_photo(self):
+        ProfilePhoto.objects.create(user=self.user, image="profiles/a.jpg", order=0)
+        next_photo = ProfilePhoto.objects.create(user=self.user, image="profiles/b.jpg", order=1)
+        self.assertEqual(self.client.delete("/api/me/avatar/").status_code, 200)
+        self.user.userprofile.refresh_from_db()
+        self.assertEqual(self.user.userprofile.profile_image.name, next_photo.image.name)
+
     # --- MIME制限 ---
     def test_invalid_mime_rejected(self):
         svg = SimpleUploadedFile("test.svg", b"<svg></svg>", content_type="image/svg+xml")
@@ -452,3 +461,115 @@ class MatchVisibilityTestCase(TestCase):
         client.force_authenticate(user=first)
         self.assertEqual(client.get("/api/matches/").data["count"], 0)
         self.assertEqual(client.get(f"/api/profiles/{second.pk}/").status_code, 404)
+
+
+class LegacyVerificationMigrationTests(TestCase):
+    def test_copy_and_purge_legacy_document_are_separate_and_idempotent(self):
+        from tempfile import TemporaryDirectory
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import FileSystemStorage
+        owner = User.objects.create_user(username="legacy-document")
+        field = VerificationSubmission._meta.get_field("image")
+        with TemporaryDirectory() as directory, patch.object(field, "storage", FileSystemStorage(location=directory)):
+            submission = VerificationSubmission.objects.create(user=owner, doc_type="identify")
+            source = BytesIO()
+            Image.new("RGB", (90, 60), "white").save(source, format="PNG")
+            submission.image.save("fixture.png", ContentFile(source.getvalue()))
+            name = submission.image.name
+            output = StringIO()
+            call_command("migrate_verification_documents", stdout=output)
+            self.assertIn("Legacy submissions: 1", output.getvalue())
+            self.assertFalse(VerificationDocument.objects.filter(submission=submission).exists())
+            with self.assertRaises(CommandError):
+                call_command("migrate_verification_documents", purge=True, stdout=output)
+            call_command("migrate_verification_documents", copy=True, stdout=output)
+            call_command("migrate_verification_documents", copy=True, stdout=output)
+            self.assertTrue(field.storage.exists(name))
+            call_command("migrate_verification_documents", purge=True, stdout=output)
+            call_command("migrate_verification_documents", purge=True, stdout=output)
+            submission.refresh_from_db()
+            self.assertFalse(field.storage.exists(name))
+            self.assertFalse(submission.image)
+            self.assertEqual(VerificationDocument.objects.filter(submission=submission).count(), 1)
+
+
+class ReportPrivacyTestCase(TestCase):
+    def test_anonymous_reports_are_moderated_and_deduplicated_without_disclosure(self):
+        reporter = User.objects.create_user(username="report-source")
+        target = User.objects.create_user(username="report-target")
+        api = APIClient()
+        api.force_authenticate(user=reporter)
+        payload = {"reported_id": target.pk, "reason": "abuse", "comment": "Review fixture", "anonymous": True}
+        self.assertEqual(api.post("/api/reports/", payload, format="json").status_code, 201)
+        self.assertEqual(api.post("/api/reports/", payload, format="json").status_code, 409)
+        report = Report.objects.get(reported=target)
+        self.assertTrue(report.anonymous)
+        self.assertEqual(report.reporter, reporter)
+        api.force_authenticate(user=target)
+        self.assertEqual(api.get("/api/reports/received/").status_code, 410)
+        target.refresh_from_db()
+        self.assertTrue(target.is_active)
+
+class SignupFlowTestCase(TestCase):
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        FRONTEND_BASE_URL="http://localhost:5189",
+    )
+    def test_signup_email_verification_unlocks_profile_browsing(self):
+        from django.core import mail
+        from allauth.account.models import EmailConfirmationHMAC
+
+        api = APIClient()
+        credentials = {
+            "username": "new-preview-user",
+            "email": "new-preview-user@example.test",
+            "password1": "EXMatch-Synthetic-2026!",
+            "password2": "EXMatch-Synthetic-2026!",
+        }
+        response = api.post("/api/auth/registration/", credentials, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(len(mail.outbox), 1)
+        address = EmailAddress.objects.get(email=credentials["email"])
+        self.assertFalse(address.verified)
+
+        key = EmailConfirmationHMAC(address).key
+        response = api.get(f"/api/auth/registration/account-confirm-email/{key}/")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "http://localhost:5189/login?verified=1&next=/search")
+        address.refresh_from_db()
+        self.assertTrue(address.verified)
+
+        response = api.post("/api/auth/login/", {
+            "username": credentials["username"], "password": credentials["password1"],
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        api.credentials(HTTP_AUTHORIZATION="Token " + response.data["key"])
+        self.assertEqual(api.get("/api/profiles/").status_code, 200)
+
+
+class PlusProfileVisibilityTestCase(TestCase):
+    def test_requires_consent_identity_match_and_active_option(self):
+        viewer = User.objects.create_user(username="plus-viewer")
+        target = User.objects.create_user(username="plus-target")
+        field = ProfileField.objects.create(field_key="plus-fixture", field_label="サンプル", field_type="text", category="plus")
+        ProfileFieldValue.objects.create(user_profile=target.userprofile, field=field, value="private example")
+        api = APIClient()
+        api.force_authenticate(user=viewer)
+        url = f"/api/profiles/{target.pk}/"
+
+        # 有料期限だけ、本人確認後、同意後の順に条件を加える。
+        viewer.userprofile.option_expiry = timezone.now() + timedelta(days=10)
+        viewer.userprofile.save(update_fields=["option_expiry"])
+        self.assertNotIn("plus_profile", api.get(url).data)
+        VerificationSubmission.objects.bulk_create([
+            VerificationSubmission(user=member, doc_type="identify", status="approved")
+            for member in (viewer, target)
+        ])
+        Match.objects.create(from_user=viewer, to_user=target, status="matched")
+        self.assertNotIn("plus_profile", api.get(url).data)
+        target.userprofile.share_plus_profile = True
+        target.userprofile.save(update_fields=["share_plus_profile"])
+        self.assertEqual(api.get(url).data["plus_profile"], [{"label": "サンプル", "value": "private example"}])
+        viewer.userprofile.option_expiry = timezone.now() - timedelta(days=1)
+        viewer.userprofile.save(update_fields=["option_expiry"])
+        self.assertNotIn("plus_profile", api.get(url).data)

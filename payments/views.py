@@ -51,6 +51,12 @@ OPTION_PRICE_HALF = {
 }
 
 
+def checkout_metadata(plan, option=None):
+    info = PLAN_INFO[plan]
+    bonus_months = info["bonus"] if settings.CAMPAIGN_BONUS_ACTIVE else 0
+    return {"plan": plan, "option": option or "", "plan_months": str(info["base"] + bonus_months)}
+
+
 @csrf_exempt
 def stripe_webhook(request):
     logger.info("Webhook hit at %s", timezone.now())
@@ -93,14 +99,17 @@ def stripe_webhook(request):
         User = get_user_model()
         user = User.objects.get(id=user_id)
 
-        plan   = (s.get("metadata") or {}).get("plan")
-        option = (s.get("metadata") or {}).get("option") or None
+        metadata = s.get("metadata") or {}
+        plan = metadata.get("plan")
+        option = metadata.get("option") or None
 
         info = PLAN_INFO.get(plan)
         if not info or (option and option not in OPTION_MONTHS):
             return HttpResponseBadRequest("Unknown checkout product")
-        bonus_months = info["bonus"] if getattr(settings, "CAMPAIGN_BONUS_ACTIVE", False) else 0
-        total_months = info["base"] + bonus_months
+        duration = metadata.get("plan_months") or checkout_metadata(plan)["plan_months"]
+        if duration not in {str(info["base"]), str(info["base"] + info["bonus"])}:
+            return HttpResponseBadRequest("Unknown checkout duration")
+        total_months = int(duration)
 
         with transaction.atomic():
             # DB レベルで冪等性を保証（unique 制約で二重挿入を防止）
@@ -181,7 +190,7 @@ def create_checkout_session(request):
             "/payments/success/?session_id={CHECKOUT_SESSION_ID}"
         ),
         cancel_url=request.build_absolute_uri("/payments/paymentform/"),
-        metadata={"plan": plan or "", "option": option or ""},
+        metadata=checkout_metadata(plan, option),
     )
     return redirect(session.url, code=303)
 
