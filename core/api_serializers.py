@@ -129,6 +129,17 @@ class ProfileSerializer(serializers.ModelSerializer):
 
 
 
+class PublicProfileSerializer(ProfileSerializer):
+    has_option = serializers.BooleanField(read_only=True)
+
+    class Meta(ProfileSerializer.Meta):
+        fields = (
+            "id", "nickname", "bio", "main_area", "age", "profile_image_url",
+            "photos", "blood_type", "gender", "lciq_score",
+            "verification_badge", "verification_count", "has_option",
+        )
+
+
 class ProfileUpdateSerializer(serializers.ModelSerializer):
     # 空文字を null として受け付ける（必須ではないため）
     date_of_birth      = serializers.DateField(required=False, allow_null=True)

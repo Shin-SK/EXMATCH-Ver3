@@ -5,7 +5,7 @@ from django.db import transaction
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
-from django.http import JsonResponse
+from django.http import Http404, HttpResponseForbidden, JsonResponse
 from django.db.models import Q, Count, Case, When, Value, IntegerField
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -30,7 +30,7 @@ from .filters import DynamicProfileFilter
 from .forms import ProfileEditForm, DynamicProfileFieldForm, VerificationUploadForm
 from .models import UserProfile, Match, Message, Footprint, ProfileFieldValue, ProfileField, VerificationSubmission, Report, Block
 from notifications.models import Notification
-from core.utils import get_matched_users, attach_normal_pfv, contains_ng, order_by_quality
+from core.utils import get_matched_users, attach_normal_pfv, contains_ng, order_by_quality, conversation_is_blocked, message_send_denial
 
 
 @login_required
@@ -459,58 +459,19 @@ def user_list(request):
 @login_required
 # @identity_verified_required 
 def chat_room(request, user_id):
-	target_user = get_user_model().objects.get(id=user_id)
+	target_user = get_object_or_404(get_user_model().objects.filter(is_active=True), id=user_id)
+	if conversation_is_blocked(request.user, target_user):
+		raise Http404
+	denial = message_send_denial(request.user, target_user)
 
-	# ここで必ず作っておく -------------
-	me_profile = request.user.userprofile
-	# ----------------------------------
-
-	# 送信処理 ----------------------------------------------------
 	if request.method == "POST":
 		text = request.POST.get("text", "").strip()
-
-		# ① マッチ判定
-		if not is_matched(request.user, target_user):
-			return redirect("chat_room", user_id=target_user.id)
-
-		# ② 送信可否チェック
-		if not me_profile.can_send_message_to(target_user):
-			if not me_profile.is_standard_plan():
-				messages.info(
-					request,
-					"フリープランでは初回メッセージのみ送信できます。"
-					"無制限に送信するにはスタンダードプランへアップグレードしてください。"
-				)
-				return redirect("plan_upgrade")
-
-			# スタンダードだけど本人確認が未承認
-			messages.warning(
-				request,
-				"2通目以降の送信には本人確認書類の承認が必要です。"
-				"プロフィール編集から書類をアップロードしてください。"
-			)
-			return redirect("profile_edit")
-	
-		# ★ NG ワードチェック
-		if contains_ng(text):
-			return JsonResponse(
-				{"ok": False, "msg": "不適切な表現が含まれています。修正してください。"},
-				status=400
-			)
-
-		# ③ 送信
-		if text:
-			Message.objects.create(
-				sender=request.user,
-				receiver=target_user,
-				text=text
-			)
-			return redirect("chat_room", user_id=target_user.id)
-
-	# ----- GET: フォーム表示判定 ------------------------------
-	can_send = me_profile.can_send_message_to(target_user)
-	need_plan	   = (not can_send) and (not me_profile.is_standard_plan())
-	need_verify	 = (not can_send) and me_profile.is_standard_plan() and (not me_profile.is_verified)
+		if denial:
+			return HttpResponseForbidden()
+		if not text or len(text) > 2000 or contains_ng(text):
+			return JsonResponse({"ok": False, "msg": "メッセージの内容をご確認ください。"}, status=400)
+		Message.objects.create(sender=request.user, receiver=target_user, text=text)
+		return redirect("chat_room", user_id=target_user.id)
 
 	# メッセージ一覧取得 …（以下そのまま） -----------------------
 	messages_qs = Message.objects.filter(
@@ -529,9 +490,9 @@ def chat_room(request, user_id):
 	return render(request, "core/chat_room.html", {
 		"target_user": target_user,
 		"messages":	messages_qs,
-		"can_send":	can_send,
-		"need_plan":   need_plan,
-		"need_verify": need_verify,
+		"can_send": denial is None,
+		"need_plan": denial == "FIRST_MESSAGE_ONLY",
+		"need_verify": denial == "IDENTITY_REQUIRED",
 	})
 
 
@@ -678,10 +639,13 @@ class UserProfileListView(LoginRequiredMixin, FilterView):
 		return context
 
 
+@login_required
 def chat_api(request, user_id):
 	"""相手との新着メッセージだけ JSON で返す"""
 	last_id = int(request.GET.get("after", 0))
-	target  = get_object_or_404(get_user_model(), id=user_id)
+	target = get_object_or_404(get_user_model().objects.filter(is_active=True), id=user_id)
+	if conversation_is_blocked(request.user, target):
+		raise Http404
 
 	qs = Message.objects.filter(
 		Q(sender=request.user, receiver=target) |

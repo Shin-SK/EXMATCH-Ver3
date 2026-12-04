@@ -115,13 +115,8 @@ async function submit(){
 
 <style scoped>
 .contact-page {
-  height: 100%;
   background: #fff;
-  padding: 32px 24px;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  overflow: hidden;
+  padding: 24px clamp(12px, 4vw, 32px);
 }
 .contact-card {
   width: 100%;

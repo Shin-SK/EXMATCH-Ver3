@@ -19,22 +19,19 @@ const pairs = computed(() => {
   if (!u) return []
   const bt = u.blood_type || '-'
   const gender = ({ male: '男性', female: '女性' })[u.gender] || '-'
-  const target = ({ male: '男性', female: '女性' })[u.sexual_object_pref] || '-'
   const age = u.age ?? '-'
   return [
     ['年齢', age],
     ['血液型', bt],
     ['性別', gender],
-    ['対象', target],
-    ['メインエリア', area.value],
-  ]
+  ].filter(([, value]) => value !== '-')
 })
 
 const photos = computed(() => {
   const ps = props.user?.photos || []
   if (ps.length) return ps
   // 写真がない場合のフォールバック1枚
-  return [{ id: 'noimg', image_url: '/img/noimage.jpg' }]
+  return [{ id: 'fallback', image_url: props.user?.profile_image_url || '/img/user-unset.webp' }]
 })
 
 const current = ref(0)
@@ -69,14 +66,26 @@ const mainPhoto = computed(() => photos.value[current.value] || photos.value[0])
         </button>
       </div>
     </div>
+    <div v-if="showPairs && (bio || pairs.length)" class="profile-summary">
+      <p v-if="bio" class="mb-2">{{ bio }}</p>
+      <dl v-if="pairs.length" class="d-flex flex-wrap gap-3 mb-0">
+        <div v-for="[label, value] in pairs" :key="label">
+          <dt>{{ label }}</dt>
+          <dd class="mb-0">{{ value }}</dd>
+        </div>
+      </dl>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .profile-card { position: relative; }
+.profile-summary { max-width: 560px; margin: 0 auto; overflow-wrap: anywhere; }
 
 .profile-photos {
   width: 100%;
+  max-width: 560px;
+  margin-inline: auto;
 }
 
 .main-photo {

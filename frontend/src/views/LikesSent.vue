@@ -40,6 +40,7 @@ onMounted(() => load(1))
     <div v-if="loading" class="text-center py-5"><div class="spinner-border" role="status"></div></div>
     <div v-else-if="err" class="alert alert-danger">{{ err }}</div>
 
+    <p v-else-if="!rows.length" class="text-center text-muted py-4">まだいいねを送っていません。</p>
     <div v-else class="feed feed-mini">
       <UserCardMini
         v-for="it in rows"

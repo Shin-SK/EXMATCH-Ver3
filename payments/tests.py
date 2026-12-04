@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.test import TestCase
 from django.contrib.auth import get_user_model
 from payments.models import ProcessedWebhookEvent, Payment
@@ -39,3 +41,19 @@ class WebhookIdempotencyTestCase(TestCase):
                 event_id="evt_unique_test",
                 event_type="checkout.session.completed",
             )
+
+    def test_unpaid_checkout_does_not_activate_plan(self):
+        event = {
+            "id": "evt_unpaid",
+            "type": "checkout.session.completed",
+            "data": {"object": {
+                "id": "cs_unpaid",
+                "client_reference_id": str(self.user.pk),
+                "payment_status": "unpaid",
+                "metadata": {"plan": "standard_1m"},
+            }},
+        }
+        with patch("payments.views.stripe.Webhook.construct_event", return_value=event):
+            response = self.client.post("/payments/webhook/", data=b"{}", content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Payment.objects.filter(user=self.user).exists())

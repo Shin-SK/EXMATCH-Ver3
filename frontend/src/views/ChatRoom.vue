@@ -19,6 +19,17 @@ const after     = ref(0)
 const text      = ref('')
 const composing = ref(false)
 const sending   = ref(false)
+const sendDenial = ref(null)
+const ERR_MAP = {
+      IDENTITY_REQUIRED: '本人確認が承認されるとメッセージを送れます。',
+      MATCH_REQUIRED: 'マッチ成立後にメッセージを送れます。',
+      FIRST_MESSAGE_ONLY: '初回の1通のみ送信できます。スタンダードプランに加入すると継続してメッセージを送れます。',
+      BLOCKED: 'このユーザーとはメッセージのやり取りができません。',
+      NG_WORD: '不適切な表現が含まれているため送信できません。',
+      TEXT_TOO_LONG: 'メッセージは2000文字以内にしてください。',
+      REQUIRED_TEXT: 'メッセージ本文を入力してください。',
+    }
+
 
 // 簡易可変ポーリング（setTimeout 連鎖）
 const BASE_INTERVAL = 4000
@@ -82,7 +93,8 @@ async function onVisibilityChange(){
 
 async function loadNew() {
   try {
-    const rows = await fetchMessages(uid.value, after.value || 0)
+    const { items: rows, send_denial } = await fetchMessages(uid.value, after.value || 0)
+    sendDenial.value = send_denial ?? null
     if (rows.length) {
       msgs.value.push(...rows)
       after.value = rows[rows.length - 1].id
@@ -108,7 +120,7 @@ async function loadNew() {
 
 async function doSend() {
   const body = text.value.trim()
-  if (!body || sending.value) return
+  if (!body || sending.value || sendDenial.value) return
   sending.value = true
   err.value = ''
 
@@ -136,13 +148,7 @@ async function doSend() {
     const idx = msgs.value.findIndex(m => m._tempId === tempId)
     if (idx >= 0) msgs.value[idx] = { ...msgs.value[idx], pending: false, failed: true }
     const code = e?.detail_code || ''
-    const ERR_MAP = {
-      FIRST_MESSAGE_ONLY: '初回の1通のみ送信できます。スタンダードプランに加入すると継続してメッセージを送れます。',
-      BLOCKED: 'このユーザーとはメッセージのやり取りができません。',
-      NG_WORD: '不適切な表現が含まれているため送信できません。',
-      TEXT_TOO_LONG: 'メッセージは2000文字以内にしてください。',
-      REQUIRED_TEXT: 'メッセージ本文を入力してください。',
-    }
+    if (e?.status === 403) sendDenial.value = code
     err.value = ERR_MAP[code] || e?.message || '送信に失敗しました'
     console.error('[ChatRoom:send]', code || e)
   } finally {
@@ -176,6 +182,8 @@ watch(() => route.params.uid, async (v) => {
   stopTimer()
   uid.value = String(v)
   msgs.value = []
+  sendDenial.value = null
+  err.value = ''
   after.value = 0
   loading.value = true
   partnerAvatar.value = '/img/user-unset.webp'
@@ -198,7 +206,7 @@ watch(() => route.params.uid, async (v) => {
       </div>
       <div v-else-if="err" class="alert alert-danger py-2 mb-2">{{ err }}</div>
 
-      <ul v-else class="msg-list list-unstyled m-0">
+      <ul v-if="!loading" class="msg-list list-unstyled m-0">
         <template v-for="(m, i) in msgs" :key="m.id">
           <!-- 日付セパレータ -->
           <li
@@ -227,7 +235,11 @@ watch(() => route.params.uid, async (v) => {
       </ul>
     </div>
 
-    <div class="mt-5 position-relative">
+    <div v-if="sendDenial" class="alert alert-info my-3">
+      {{ ERR_MAP[sendDenial] || 'この相手にメッセージを送ることはできません。' }}
+      <router-link v-if="sendDenial === 'IDENTITY_REQUIRED'" :to="{ name: 'profile-edit' }">本人確認へ</router-link>
+    </div>
+    <div v-else class="mt-3 position-relative">
       <textarea
         class="form-control bg-light py-4 px-2"
         rows="1"
@@ -240,7 +252,7 @@ watch(() => route.params.uid, async (v) => {
         :disabled="sending"
       ></textarea>
       <div class="position-absolute end-0 top-0 bottom-0 m-auto me-3" style="height: fit-content;">
-        <button class="" :disabled="sending || !text.trim()" @click="doSend">
+        <button type="button" aria-label="送信" :disabled="sending || !text.trim()" @click="doSend">
           <IconSend />
         </button>
       </div>
@@ -251,8 +263,7 @@ watch(() => route.params.uid, async (v) => {
 <style scoped lang="scss">
 .chat-body {
   background: #f8f9fa;
-  min-height: 70vh;
-  max-height: 75vh;
+  height: clamp(220px, 56dvh, 640px);
 }
 
 /* 行自体はflex。子要素の並びはorderで切替 */

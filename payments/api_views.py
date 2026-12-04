@@ -13,23 +13,27 @@ class PaymentsCheckoutAPI(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        if not settings.STRIPE_SECRET_KEY:
+            return Response({"detail": "現在、お支払いはご利用いただけません。"}, status=503)
         stripe.api_key = settings.STRIPE_SECRET_KEY
 
-        plan = (request.data.get("plan") or "").strip()
+        plan = request.data.get("plan")
         options = request.data.get("options") or []
         if isinstance(options, str):
             options = [options]
-        if not plan or plan not in PLAN_PRICE:
+        if not isinstance(plan, str) or plan not in PLAN_PRICE:
             return Response({"detail": "invalid plan"}, status=status.HTTP_400_BAD_REQUEST)
 
         line_items = [{"price": PLAN_PRICE[plan], "quantity": 1}]
 
         # 割引中はハーフのテーブルを使用
         opt_table = OPTION_PRICE_HALF if getattr(settings, "OPTION_DISCOUNT_ACTIVE", False) else OPTION_PRICE
+        if not isinstance(options, list) or len(options) > 1 or any(
+            not isinstance(opt, str) or opt not in opt_table for opt in options
+        ):
+            return Response({"detail": "invalid option"}, status=status.HTTP_400_BAD_REQUEST)
         for opt in options:
-            pid = opt_table.get(opt)
-            if pid:
-                line_items.append({"price": pid, "quantity": 1})
+            line_items.append({"price": opt_table[opt], "quantity": 1})
 
         session = stripe.checkout.Session.create(
             mode="payment",

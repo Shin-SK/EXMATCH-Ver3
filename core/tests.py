@@ -4,13 +4,14 @@ from unittest.mock import patch
 
 from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core.models import (
     UserProfile, ProfilePhoto, ProfileField, ProfileFieldValue,
-    Block, Message, VerificationSubmission,
+    Block, Match, Message, VerificationSubmission,
     MatchingRuleSet, MatchingRule,
 )
 from core.compat import score_candidate
@@ -148,6 +149,27 @@ class SecurityTestCase(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
 
+    def verify_sender(self):
+        VerificationSubmission.objects.bulk_create([
+            VerificationSubmission(
+                user=self.user, doc_type=VerificationSubmission.DocType.IDENTIFY,
+                status=VerificationSubmission.Status.APPROVED,
+                image="tests/placeholder.webp",
+            ),
+        ])
+
+    def test_message_requires_identity_after_matching(self):
+        other = User.objects.create_user(username="matched", password="pass")
+        Match.objects.create(from_user=self.user, to_user=other, status="matched")
+        response = self.client.get(f"/api/chats/{other.id}/messages/")
+        self.assertEqual(response.data["send_denial"], "IDENTITY_REQUIRED")
+
+    def test_public_profile_omits_private_fields(self):
+        other = User.objects.create_user(username="public-profile", password="pass")
+        response = self.client.get(f"/api/profiles/{other.id}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue({"date_of_birth", "latitude", "lciq_image_url", "username"}.isdisjoint(response.data))
+
     # --- ContactAPI レートリミット ---
     @override_settings(
         REST_FRAMEWORK={
@@ -158,8 +180,9 @@ class SecurityTestCase(TestCase):
         }
     )
     def test_contact_api_throttled(self):
-        data = {"name": "test", "email": "a@b.com", "subject": "abuse", "message": "test msg"}
-        for _ in range(3):
+        cache.clear()
+        data = {"name": "test", "email": "a@b.com", "subject": "general", "message": "test msg"}
+        for _ in range(6):
             resp = self.client.post("/api/contact/", data, format="json")
         self.assertEqual(resp.status_code, 429)
 
@@ -180,6 +203,8 @@ class SecurityTestCase(TestCase):
     # --- 2000文字超メッセージが拒否される ---
     def test_message_over_2000_chars_rejected(self):
         other = User.objects.create_user(username="other", password="pass")
+        Match.objects.create(from_user=self.user, to_user=other, status="matched")
+        self.verify_sender()
         long_text = "あ" * 2001
         resp = self.client.post(f"/api/chats/{other.id}/messages/", {"text": long_text}, format="json")
         self.assertEqual(resp.status_code, 400)
@@ -188,6 +213,8 @@ class SecurityTestCase(TestCase):
     # --- 非課金ユーザーの送信制限 ---
     def test_free_user_limited_to_one_message(self):
         other = User.objects.create_user(username="other2", password="pass")
+        Match.objects.create(from_user=self.user, to_user=other, status="matched")
+        self.verify_sender()
         resp1 = self.client.post(f"/api/chats/{other.id}/messages/", {"text": "hello"}, format="json")
         self.assertEqual(resp1.status_code, 201)
         resp2 = self.client.post(f"/api/chats/{other.id}/messages/", {"text": "second"}, format="json")

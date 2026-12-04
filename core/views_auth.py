@@ -8,8 +8,8 @@ def confirm_email_and_redirect(request, key):
         confirmation = EmailConfirmationHMAC.from_key(key)
         if confirmation is None:
             confirmation = EmailConfirmation.objects.get(key=key)
-        confirmation.confirm(request)
+        if confirmation.confirm(request) is None:
+            return redirect(f"{settings.FRONTEND_BASE_URL}/login?verified=0")
     except Exception:
-        pass
-    # ★ signup後の導線：ログイン画面へ。成功時 next=/onboarding に流す
-    return redirect(f"{settings.FRONTEND_BASE_URL}/login?verified=1&next=/onboarding")
+        return redirect(f"{settings.FRONTEND_BASE_URL}/login?verified=0")
+    return redirect(f"{settings.FRONTEND_BASE_URL}/login?verified=1&next=/search")

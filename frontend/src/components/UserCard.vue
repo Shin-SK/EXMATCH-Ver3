@@ -4,10 +4,8 @@ import { computed } from 'vue'
 import Avatar from '@/components/Avatar.vue'
 import { Splide, SplideSlide } from '@splidejs/vue-splide'
 import '@splidejs/splide/css'
-import { useUser } from '@/stores/useUser'
 import { IconCheck } from '@tabler/icons-vue'
 
-const userStore = useUser()
 const props = defineProps({
   user: { type: Object, required: true },
   pfvs: { type: Array, default: () => [] },
@@ -26,21 +24,11 @@ const bio  = computed(() => props.user?.bio || '')
 const lciqScore = computed(() => props.user?.lciq_score ?? null)
 const lciqImg   = computed(() => props.user?.lciq_image_url || '')
 const modalId = computed(() => `lciq-modal-${props.user?.id ?? 'x'}`) // ★ユニークID
-const hasOption = computed(() => !!props.user?.option_expiry)
+const hasOption = computed(() => !!props.user?.has_option)
 const badge = computed(() => props.user?.verification_badge || '')
 
 // UserCard.vue
-const viewerHasLciq = computed(() => {
-  const me = userStore?.me || {}
-  const hasImage = !!me.lciq_image_url
-  // 数値/文字列どちらでも、未設定(null/undefined/空文字)以外を「スコアあり」と判定
-  const hasScore = me.lciq_score !== null && me.lciq_score !== undefined && String(me.lciq_score) !== ''
-  return hasImage && hasScore
-})
 
-const blurThisCard = computed(() =>
-  !viewerHasLciq.value && props.user?.id !== userStore?.me?.id
-)
 
 
 const href = computed(() => props.linkTo || `/users/${props.user?.id}`)
@@ -52,11 +40,11 @@ const href = computed(() => props.linkTo || `/users/${props.user?.id}`)
       <div class="slide-area position-relative">
         <Splide
           :options="{
-            type: 'loop',
+            type: lciqImg ? 'slide' : 'fade',
             perPage: 1,
-            arrows: true,
-            pagination: true,
-            drag: true,
+            arrows: Boolean(lciqImg),
+            pagination: Boolean(lciqImg),
+            drag: Boolean(lciqImg),
             autoplay: false,
             rewind: true,
             speed: 350
@@ -67,7 +55,7 @@ const href = computed(() => props.linkTo || `/users/${props.user?.id}`)
         >
           <!-- slide: avatar -->
         <SplideSlide>
-          <div class="media media--avatar" :class="{ 'lciq-blur': blurThisCard }">
+          <div class="media media--avatar">
             <Avatar
               :src="$avatar.user(user)"
               mode="block"

@@ -22,7 +22,7 @@ const routes = [
       { path: 'contact', name: 'contact', component: () => import('@/views/Contact.vue'), meta:{ title:'お問い合わせ', requiresAuth:false } },
       { path: 'h2lciq', name: 'h2lciq', component: () => import('@/views/H2Lciq.vue'), meta:{ title:'LCIQスコアはどうやってはかるの？', requiresAuth: false, skipOnboarding: true }},
       { path: 'plan/checkout', name: 'plan-checkout', component: () => import('@/views/PlanCheckout.vue'), meta:{ title:'プラン購入' } },
-      { path: 'plan/success', name: 'plan-success', component: () => import('@/views/PlanSuccess.vue'), meta:{ title:'決済完了' } },
+      { path: 'plan/success', name: 'plan-success', component: () => import('@/views/PlanSuccess.vue'), meta:{ title:'決済の確認' } },
       { path: 'signup', name: 'signup', component: () => import('@/views/Signup.vue'), meta:{ title:'新規登録', requiresAuth:false } },
       { path: 'onboarding', name: 'onboarding', component: () => import('@/views/Onboarding.vue'),meta:{ title:'初期設定', requiresAuth:true } },
       { path: 'onboarding/required', name: 'onboarding-required', component: () => import('@/views/RequiredQuestions.vue'), meta:{ title:'必須プロフィール', requiresAuth:true } },
@@ -70,9 +70,6 @@ router.beforeEach(async (to) => {
     const user = useUser()
     try {
       if (!user.me) await user.fetchMe()
-      const incomplete = user.me && user.me.is_profile_complete === false
-      if (incomplete && to.path !== '/onboarding') return { path: '/onboarding' }
-      if (!incomplete && to.path === '/onboarding') return { path: '/mypage' }
     } catch (e) {
       const st = e?.response?.status
       if (st === 401) {

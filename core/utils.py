@@ -9,7 +9,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model 
 
 from django.db.models import Q, Count, Case, When, Value, IntegerField
-from .models import UserProfile, VerificationSubmission
+from .models import Block, UserProfile, VerificationSubmission
 
 
 def get_matched_users(user):
@@ -120,3 +120,28 @@ def order_by_quality(user_ids):
         .annotate(_o=Case(*when, output_field=IntegerField()))
         .order_by('_o')
     )
+
+
+def conversation_is_blocked(user, other):
+    return Block.objects.filter(
+        Q(blocker=user, blocked=other) | Q(blocker=other, blocked=user)
+    ).exists()
+
+
+def message_send_denial(user, other):
+    if user.pk == other.pk:
+        return "SELF_MESSAGE"
+    if conversation_is_blocked(user, other):
+        return "BLOCKED"
+    if user.is_staff:
+        return None
+    if not Match.objects.filter(
+        Q(from_user=user, to_user=other) | Q(from_user=other, to_user=user),
+        status="matched",
+    ).exists():
+        return "MATCH_REQUIRED"
+    if not user.userprofile.is_verified:
+        return "IDENTITY_REQUIRED"
+    if not user.userprofile.can_send_message_to(other):
+        return "FIRST_MESSAGE_ONLY"
+    return None

@@ -28,7 +28,7 @@ async function submit () {
   try {
     await auth.login(form.value.username, form.value.password) // dj-rest-auth /api/auth/login/
     const n = route.query.next
-    const next = Array.isArray(n) ? n[0] : (n || '/mypage')
+    const next = Array.isArray(n) ? n[0] : (n || '/search')
     router.push(next)
   } catch (e) {
     err.value = 'ログインに失敗しました。ユーザー名/パスワードをご確認ください。'
@@ -44,6 +44,7 @@ async function submit () {
     <div class="w-100"> 
       <h1 class="h2 fw-bold my-3 text-center">ログイン</h1>
       <div v-if="err" class="alert alert-danger py-2">{{ err }}</div>
+      <p v-if="route.query.verified === '0'" class="alert alert-warning">確認リンクをご利用いただけません。メールのリンクをご確認ください。</p>
       <form @submit.prevent="submit" novalidate>
         <div class="mb-3">
           <label class="form-label">ユーザー名</label>

@@ -50,7 +50,7 @@ export const fetchChats           = (page=1) => api.get('chats/', { params:{ pag
 
 export const fetchMessages = (userId, after=0) => api
   .get(`chats/${userId}/messages/`, { params:{ after } })
-  .then(r => Array.isArray(r.data) ? r.data : (r.data.items || r.data.results || []))
+  .then(r => r.data)
 
 export const fetchUnread          = () => api.get('notifications/unread/').then(r => r.data)
 

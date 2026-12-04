@@ -3,13 +3,14 @@
 import logging
 import stripe
 from django.db import transaction
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.conf import settings
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import get_user_model
 from django.shortcuts import render, redirect
 from .models import Payment, ProcessedWebhookEvent
+from core.models import UserProfile
 from django.utils import timezone
 from dateutil.relativedelta import relativedelta
 
@@ -76,6 +77,8 @@ def stripe_webhook(request):
     try:
         s = event["data"]["object"]
         session_id = s.get("id")
+        if s.get("payment_status") != "paid":
+            return HttpResponse(status=200)
         user_id = s.get("client_reference_id")
         logger.info("Webhook completed session=%s uid=%s", session_id, user_id)
 
@@ -88,7 +91,9 @@ def stripe_webhook(request):
         plan   = (s.get("metadata") or {}).get("plan") or "standard_1m"
         option = (s.get("metadata") or {}).get("option") or None
 
-        info         = PLAN_INFO.get(plan, {"base": 1, "bonus": 0})
+        info = PLAN_INFO.get(plan)
+        if not info:
+            return HttpResponseBadRequest("Unknown plan")
         bonus_months = info["bonus"] if getattr(settings, "CAMPAIGN_BONUS_ACTIVE", False) else 0
         total_months = info["base"] + bonus_months
 
@@ -102,11 +107,13 @@ def stripe_webhook(request):
                 logger.info("Webhook event %s already processed (race), skipping", event_id)
                 return HttpResponse(status=200)
 
-            Payment.objects.create(user=user, plan=plan or None, option=option or None)
+            prof = UserProfile.objects.select_for_update().get(user=user)
+            now = timezone.now()
+            effective_from = max(now, prof.plan_expiry or now)
+            Payment.objects.create(user=user, plan=plan, option=option)
 
-            prof = user.userprofile
             prof.plan = "standard"
-            prof.plan_expiry = timezone.now() + relativedelta(months=total_months)
+            prof.plan_expiry = effective_from + relativedelta(months=total_months)
             prof.save(update_fields=["plan", "plan_expiry"])
 
         logger.info("Webhook event %s processed: user=%s plan=%s months=%d", event_id, user_id, plan, total_months)
@@ -116,7 +123,6 @@ def stripe_webhook(request):
         return HttpResponse(status=500)
 
 @login_required
-@csrf_exempt
 def create_checkout_session(request):
 
     stripe.api_key = settings.STRIPE_SECRET_KEY
@@ -124,14 +130,18 @@ def create_checkout_session(request):
     if request.method != "POST":
         return render(request, "payments/checkout_form.html")
 
+    if not settings.STRIPE_SECRET_KEY:
+        return HttpResponse("現在、お支払いはご利用いただけません。", status=503)
+
     plan   = request.POST.get("plan")            # 例: standard_3m
     option = request.POST.get("option") or None  # 例: plus_3m
 
     # ──① line_items にプラン価格を追加 ─────────────────────
     line_items = []
     plan_price_id = PLAN_PRICE.get(plan)
-    if plan_price_id:
-        line_items.append({"price": plan_price_id, "quantity": 1})
+    if not plan_price_id:
+        return HttpResponseBadRequest("Unknown plan")
+    line_items.append({"price": plan_price_id, "quantity": 1})
 
     # ──② ★ここだけ差し替え★  オプション価格テーブルを決定
     opt_table = (
@@ -157,7 +167,7 @@ def create_checkout_session(request):
         success_url=request.build_absolute_uri(
             "/payments/success/?session_id={CHECKOUT_SESSION_ID}"
         ),
-        cancel_url=request.build_absolute_uri("/payments/cancel/"),
+        cancel_url=request.build_absolute_uri("/payments/paymentform/"),
         metadata={"plan": plan or "", "option": option or ""},
     )
     return redirect(session.url, code=303)

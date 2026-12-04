@@ -1,16 +1,11 @@
 <!-- src/views/Chats.vue -->
 <script setup>
-import { ref, onMounted, computed } from 'vue'
-import { useRouter } from 'vue-router'
-import { fetchChats, fetchMe } from '@/api'
+import { ref, onMounted } from 'vue'
+import { fetchChats } from '@/api'
 import { useUnread } from '@/stores/useUnread'
-import { useUser } from '@/stores/useUser'
 import Avatar from '@/components/Avatar.vue'
 
-const router = useRouter()
 const unread = useUnread()
-const userStore = useUser()
-const meLocal = ref(null)   // store未読込時の保険
 
 const loading = ref(true)
 const err = ref('')
@@ -19,14 +14,6 @@ const page = ref(1)
 const hasNext = ref(false)
 
 const partner = (t) => t.partner || t.user || {}
-
-/* 視聴者がLCIQ登録済みか（画像 or スコア どちらかがあればOK） */
-const viewerHasLciq = computed(() => {
-  const me = userStore?.me || meLocal.value || {}
-  const hasImg = !!me.lciq_image_url
-  const hasScore = me.lciq_score !== null && me.lciq_score !== undefined && String(me.lciq_score) !== ''
-  return hasImg || hasScore
-})
 
 async function load(p = 1) {
   loading.value = true
@@ -52,22 +39,7 @@ async function load(p = 1) {
 
 function more(){ if (hasNext.value) load(page.value + 1) }
 
-/* クリック時ガード：LCIQ未登録ならアラート→マイページへ */
-async function openThread(id){
-  if (!viewerHasLciq.value) {
-    alert('メッセージ機能を使うには、まずLCIQを登録してください。マイページから登録できます。')
-    router.push('/mypage')   // 必要なら '/profile/edit' に変更可
-    return
-  }
-  try { await unread.readThread(Number(id)) } catch {}
-  router.push('/chats/' + id)
-}
-
 onMounted(async () => {
-  // storeに me が無ければ一度だけ取得（保険）
-  if (!userStore?.me) {
-    try { meLocal.value = await fetchMe() } catch {}
-  }
   await unread.refresh()
   await load(1)
 })
@@ -89,20 +61,18 @@ onMounted(async () => {
     </div>
 
     <div v-else class="d-flex flex-column gap-3">
-      <a
+      <router-link
         v-for="t in threads"
         :key="partner(t).id"
         class="position-relative"
-        @click="openThread(partner(t).id)"
-        style="cursor:pointer"
+        :to="{ name: 'chat-room', params: { uid: partner(t).id } }"
       >
         <div class="d-flex align-items-center gap-3">
-          <!-- ▼ LCIQ未登録なら相手アバターをブラー -->
-          <div class="avatar-wrap" :class="{ 'lciq-blur': !viewerHasLciq }">
+          <div class="flex-shrink-0">
             <Avatar :src="$avatar.user(partner(t))" :size="44" />
           </div>
 
-          <div class="flex-fill">
+          <div class="flex-grow-1 thread-summary">
             <div
               class="name"
               :class="{'fw-bold': unread.of(partner(t).id)}"
@@ -117,7 +87,7 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div class="text-end">
+          <div class="text-end flex-shrink-0">
             <small class="text-nowrap text-muted d-block">
               {{ (t.updated_at || t.last_message?.created_at || '').slice(0,16).replace('T',' ') }}
             </small>
@@ -129,7 +99,7 @@ onMounted(async () => {
             </span>
           </div>
         </div>
-      </a>
+      </router-link>
 
       <div class="text-center mt-3" v-if="hasNext">
         <button class="btn btn-outline-primary" @click="more">もっと見る</button>
@@ -139,12 +109,5 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-/* Avatarのimgにブラー適用（Avatarは内部でimgを描く想定） */
-.avatar-wrap :deep(img){
-  transition: filter .2s ease, transform .2s ease;
-}
-.avatar-wrap.lciq-blur :deep(img){
-  filter: blur(10px) saturate(.9);
-  transform: scale(1.02);
-}
+.thread-summary { min-width: 0; }
 </style>

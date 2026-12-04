@@ -33,3 +33,8 @@
 @use "pages/h2lciq";
 
 @use "parts/custom";
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}

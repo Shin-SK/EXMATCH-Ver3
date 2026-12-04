@@ -43,9 +43,10 @@ def _validate_image(f):
 from .models import (UserProfile, ProfilePhoto, Match, Message, Block, Footprint, VerificationSubmission, ProfileField, ProfileFieldValue, Report, set_current_user,
                      MatchingRuleSet,
 )
-from .api_serializers import (ProfileSerializer, ProfileUpdateSerializer, ProfilePhotoSerializer, MatchSerializer, MessageSerializer, LikeReceivedSerializer, LikeSentSerializer, FootprintSerializer, UserBriefSerializer, ReportSerializer, VerificationSubmissionSerializer, ProfileFieldSerializer,
+from .api_serializers import (ProfileSerializer, PublicProfileSerializer, ProfileUpdateSerializer, ProfilePhotoSerializer, MatchSerializer, MessageSerializer, LikeReceivedSerializer, LikeSentSerializer, FootprintSerializer, UserBriefSerializer, ReportSerializer, VerificationSubmissionSerializer, ProfileFieldSerializer,
 )
 from .compat import score_candidate
+from .utils import contains_ng, conversation_is_blocked, message_send_denial
 
 User = get_user_model()
 
@@ -225,7 +226,7 @@ class ProfilesAPI(_Base):
         # ─────────────────────────────────────────────────────────────
         paginator = PageNumberPagination()
         page = paginator.paginate_queryset(qs, request)
-        data = ProfileSerializer(page, many=True, context={"request": request}).data
+        data = PublicProfileSerializer(page, many=True, context={"request": request}).data
         return paginator.get_paginated_response(data)
 
 
@@ -302,14 +303,16 @@ class MessagesAPI(APIView):
 
     def get(self, request, user_id):
         me = request.user
-        other = get_object_or_404(User.objects.all(), id=user_id)
+        other = get_object_or_404(User.objects.filter(is_active=True), id=user_id)
 
         # 閲覧ブロック
-        if Block.objects.filter(blocker=me, blocked=other).exists() or \
-           Block.objects.filter(blocker=other, blocked=me).exists():
+        if conversation_is_blocked(me, other):
             return Response({"detail": "ブロック中です", "detail_code": "BLOCKED"}, status=403)
 
-        after = int(request.GET.get("after") or 0)
+        try:
+            after = int(request.GET.get("after") or 0)
+        except ValueError:
+            return Response({"detail": "afterが不正です"}, status=400)
         qs = Message.objects.filter(
             Q(sender=me, receiver=other) | Q(sender=other, receiver=me)
         )
@@ -318,36 +321,24 @@ class MessagesAPI(APIView):
         qs = qs.order_by("id")[:200]
 
         data = MessageSerializer(qs, many=True, context={"request": request}).data
-        return Response({"items": data})
+        return Response({"items": data, "send_denial": message_send_denial(me, other)})
 
     def post(self, request, user_id):
         me = request.user
-        other = get_object_or_404(User.objects.all(), id=user_id)
-
-        # 送信権限（staffのみバイパス）
-        if not me.is_staff:
-            if not me.userprofile.can_send_message_to(other):
-                return Response(
-                    {"detail": "送信上限（初回1通まで）", "detail_code": "FIRST_MESSAGE_ONLY"},
-                    status=403
-                )
+        other = get_object_or_404(User.objects.filter(is_active=True), id=user_id)
+        denial = message_send_denial(me, other)
+        if denial:
+            return Response({"detail_code": denial}, status=403)
 
         raw = request.data.get("text")
-        txt  = "" if raw is None else str(raw)  # 絵文字/記号もそのまま
+        txt  = "" if raw is None else str(raw).strip()
         if txt == "":
             return Response({"detail": "textは必須です", "detail_code": "REQUIRED_TEXT"}, status=400)
         if len(txt) > 2000:
             return Response({"detail": "メッセージは2000文字以内にしてください", "detail_code": "TEXT_TOO_LONG"}, status=400)
 
-        # ブロック中は送信不可
-        if Block.objects.filter(blocker=me, blocked=other).exists() or \
-           Block.objects.filter(blocker=other, blocked=me).exists():
-            return Response({"detail": "ブロック中です", "detail_code": "BLOCKED"}, status=403)
-
-        # NGワード
-        for ng in getattr(settings, "NG_WORDS", []):
-            if ng and ng in txt:
-                return Response({"detail": "不適切な表現が含まれています", "detail_code": "NG_WORD"}, status=400)
+        if contains_ng(txt):
+            return Response({"detail": "不適切な表現が含まれています", "detail_code": "NG_WORD"}, status=400)
 
         # 保存（通知など下流で落ちてもAPIは成功にしたいのでtry保護）
         try:
@@ -409,9 +400,16 @@ class FootprintsAPI(_Base):
 class ProfileDetailAPI(_Base):
     """GET /api/profiles/<user_id>/"""
     def get(self, request, user_id):
-        user = get_object_or_404(User.objects.all(), id=user_id)
-        prof = user.userprofile
-        return Response(ProfileSerializer(prof, context={"request": request}).data)
+        me = request.user
+        blocked_by_me = Block.objects.filter(blocker=me).values("blocked_id")
+        blocked_me = Block.objects.filter(blocked=me).values("blocker_id")
+        profiles = (UserProfile.objects.select_related("user")
+                    .filter(user__is_active=True, deleted_at__isnull=True)
+                    .exclude(user_id__in=blocked_by_me)
+                    .exclude(user_id__in=blocked_me))
+        profile = get_object_or_404(profiles, user_id=user_id)
+        return Response(PublicProfileSerializer(profile, context={"request": request}).data)
+
 
 # --- チャット一覧（相手 × 最終メッセージ） ---
 class ChatThreadsAPI(_Base):
@@ -986,7 +984,7 @@ class RecommendationsAPI(_Base):
 
         items = []
         for score, reasons, candidate in results:
-            profile_data = dict(ProfileSerializer(candidate, context={"request": request}).data)
+            profile_data = dict(PublicProfileSerializer(candidate, context={"request": request}).data)
             profile_data["compat_score"] = score
             profile_data["compat_reasons"] = reasons
             items.append(profile_data)

@@ -70,6 +70,7 @@ onMounted(async () => {
     </div>
     <div v-else-if="err" class="alert alert-danger">{{ err }}</div>
 
+    <p v-else-if="!rows.length" class="text-center text-muted py-4">まだマッチしていません。</p>
     <div v-else class="list-group">
       <div
         v-for="m in rows"
@@ -88,14 +89,14 @@ onMounted(async () => {
                 {{ unread.of(partner(m).id) > 99 ? '99+' : unread.of(partner(m).id) }}
               </span>
             </div>
-            <small class="text-muted">matched at {{ (m.created_at || '').slice(0,16).replace('T',' ') }}</small>
+            <small class="text-muted">マッチ成立 {{ (m.created_at || '').slice(0,16).replace('T',' ') }}</small>
           </div>
 
-          <div class="d-flex gap-2">
-            <button class="btn btn-sm btn-primary" @click="toChat(partner(m).id)">
+          <div class="d-flex gap-2 flex-shrink-0">
+            <button class="btn btn-sm btn-primary text-nowrap" @click="toChat(partner(m).id)">
               チャット
             </button>
-            <button class="btn btn-sm btn-outline-danger" @click="doUnmatch(partner(m).id)">
+            <button class="btn btn-sm btn-outline-danger text-nowrap" @click="doUnmatch(partner(m).id)">
               解除
             </button>
           </div>
