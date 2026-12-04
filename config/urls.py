@@ -16,7 +16,6 @@ urlpatterns = [
     path("api/notifications/", include("notifications.urls")),
     path("contact/", ContactFormView.as_view(
             form_class=ContactFormWithSubject), name="contact"),
-    path("__reload__/", include("django_browser_reload.urls")),
     path('api/csrf/', CsrfAPI.as_view(), name='api_csrf'),
     path('api/auth/', include('dj_rest_auth.urls')),
     path("api/auth/registration/account-confirm-email/<str:key>/",confirm_email_and_redirect,name="account_confirm_email_redirect",),
@@ -26,4 +25,5 @@ urlpatterns = [
 
 
 if settings.DEBUG:
+    urlpatterns.append(path("__reload__/", include("django_browser_reload.urls")))
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

@@ -302,7 +302,7 @@ class ProfileFieldSerializer(serializers.ModelSerializer):
 class VerificationSubmissionSerializer(serializers.ModelSerializer):
     class Meta:
         model = VerificationSubmission
-        fields = ("id","doc_type","status","submitted_at","reviewed_at","image")
+        fields = ("id","doc_type","status","submitted_at","reviewed_at")
         read_only_fields = fields
 
 

@@ -2,6 +2,9 @@ from io import BytesIO
 from datetime import date
 from unittest.mock import patch
 
+from PIL import Image
+from allauth.account.models import EmailAddress
+
 from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -11,7 +14,7 @@ from rest_framework.test import APIClient
 
 from core.models import (
     UserProfile, ProfilePhoto, ProfileField, ProfileFieldValue,
-    Block, Match, Message, VerificationSubmission,
+    Block, Match, Message, VerificationSubmission, VerificationDocument,
     MatchingRuleSet, MatchingRule,
 )
 from core.compat import score_candidate
@@ -372,3 +375,80 @@ class ProfilePhotoTestCase(TestCase):
         p = ProfilePhoto.objects.create(user=other, image="profiles/x.jpg", order=0)
         resp = self.client.delete(f"/api/me/photos/{p.id}/")
         self.assertEqual(resp.status_code, 404)
+
+
+class VerificationDocumentTestCase(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="document-owner")
+        self.api = APIClient()
+        self.api.force_authenticate(user=self.user)
+
+    def submit_document(self):
+        image = BytesIO()
+        Image.new("RGB", (80, 40), "white").save(image, format="PNG")
+        upload = SimpleUploadedFile("synthetic.png", image.getvalue(), content_type="image/png")
+        return self.api.post("/api/verifications/", {"doc_type": "identify", "image": upload})
+
+    def test_private_document_is_saved_without_public_media_url(self):
+        response = self.submit_document()
+        self.assertEqual(response.status_code, 201)
+        self.assertNotIn("image", response.data)
+        document = VerificationDocument.objects.get(submission_id=response.data["id"])
+        self.assertFalse(document.submission.image)
+        self.assertTrue(bytes(document.image).startswith(b"\xff\xd8"))
+        self.assertNotIn("image", self.api.get("/api/verifications/").data["results"][0])
+
+    def test_staff_review_uses_a_private_download(self):
+        submission = self.submit_document().data
+        url = f"/admin/core/verificationsubmission/{submission['id']}/document/"
+        staff = User.objects.create_user(username="ordinary-staff", is_staff=True)
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        reviewer = User.objects.create_user(username="reviewer", is_staff=True, is_superuser=True)
+        self.client.force_login(reviewer)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/jpeg")
+        self.assertIn("no-store", response["Cache-Control"])
+
+    def test_rejected_document_can_be_resubmitted_and_withdrawn(self):
+        pk = self.submit_document().data["id"]
+        VerificationSubmission.objects.filter(pk=pk).update(status="rejected")
+        response = self.submit_document()
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data["id"], pk)
+        self.assertEqual(response.data["status"], "pending")
+        self.assertEqual(self.api.delete(f"/api/verifications/{pk}/").status_code, 200)
+        self.assertFalse(VerificationDocument.objects.filter(submission_id=pk).exists())
+
+    def test_account_deactivation_removes_private_document_and_login_identity(self):
+        self.user.email = "document-owner@example.test"
+        self.user.save(update_fields=["email"])
+        EmailAddress.objects.create(user=self.user, email=self.user.email, verified=True, primary=True)
+        pk = self.submit_document().data["id"]
+        self.assertEqual(self.api.post("/api/me/deactivate/").status_code, 200)
+        self.assertFalse(VerificationDocument.objects.filter(submission_id=pk).exists())
+        self.assertFalse(EmailAddress.objects.filter(user=self.user).exists())
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "")
+        self.assertFalse(self.user.has_usable_password())
+        self.assertTrue(self.user.username.startswith("retired-"))
+
+
+class MatchVisibilityTestCase(TestCase):
+    def test_mutual_likes_have_a_single_visible_match_and_respect_blocks(self):
+        first = User.objects.create_user(username="first-like")
+        second = User.objects.create_user(username="second-like")
+        client = APIClient()
+        client.force_authenticate(user=first)
+        self.assertFalse(client.post("/api/like/", {"user_id": second.pk}).data["matched"])
+        client.force_authenticate(user=second)
+        self.assertTrue(client.post("/api/like/", {"user_id": first.pk}).data["matched"])
+        self.assertTrue(client.post("/api/like/", {"user_id": first.pk}).data["matched"])
+        self.assertEqual(client.get("/api/matches/").data["count"], 1)
+        self.assertEqual(Match.objects.count(), 2)
+        client.post(f"/api/block/{first.pk}/toggle/")
+        self.assertEqual(client.get("/api/matches/").data["count"], 0)
+        client.force_authenticate(user=first)
+        self.assertEqual(client.get("/api/matches/").data["count"], 0)
+        self.assertEqual(client.get(f"/api/profiles/{second.pk}/").status_code, 404)

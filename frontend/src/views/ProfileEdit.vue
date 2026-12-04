@@ -44,7 +44,8 @@ const isSelect   = (f) => f.field_type === 'select'
 const isText     = (f) => f.field_type === 'text'
 
 // 本人確認
-const verifsRaw = ref([]) // results配列
+const verifsRaw = ref([])
+const verificationError = ref('')
 const vMap = computed(() => {
   const m = {}
   for (const v of verifsRaw.value) {
@@ -264,10 +265,13 @@ async function onVerifyChange(docKey, e) {
   const f = e.target.files?.[0]
   if (!f) return
   busy.value = true
+  verificationError.value = ''
   try {
     await uploadVerification(docKey, f)
     const vs = await listVerifications()
     verifsRaw.value = listify(vs)
+  } catch (error) {
+    verificationError.value = error?.response?.data?.detail || '書類を更新できませんでした。時間をおいてお試しください。'
   } finally {
     busy.value = false
     e.target.value = ''
@@ -275,10 +279,13 @@ async function onVerifyChange(docKey, e) {
 }
 async function onVerifyDelete(pk) {
   busy.value = true
+  verificationError.value = ''
   try {
     await deleteVerification(pk)
     const vs = await listVerifications()
     verifsRaw.value = listify(vs)
+  } catch (error) {
+    verificationError.value = error?.response?.data?.detail || '書類を更新できませんでした。時間をおいてお試しください。'
   } finally { busy.value = false }
 }
 </script>
@@ -522,39 +529,29 @@ async function onVerifyDelete(pk) {
     <!-- 本人確認 -->
     <div class="card mb-3">
       <div class="card-header fw-bold">本人確認書類</div>
+      <p v-if="verificationError" role="alert" class="alert alert-danger m-3">{{ verificationError }}</p>
       <div class="card-body row g-4">
         <div class="col-md-6 col-lg-3" v-for="d in DOCS" :key="d.key">
           <div class="rounded-3 p-3 h-100" style="background:#f5f7f9">
             <div class="small text-muted mb-2">{{ d.label }}</div>
 
-            <div class="ratio ratio-4x3 mb-2 bg-light rounded d-flex align-items-center justify-content-center overflow-hidden">
-              <img
-                v-if="vMap[d.key]?.image"
-                :src="vMap[d.key].image"
-                alt=""
-                style="object-fit:contain; width:100%; height:100%"
-              >
-              <span v-else class="text-muted">未提出</span>
-            </div>
-
             <div class="d-flex align-items-center justify-content-between">
-              <span class="badge"
+              <span class="badge verification-badge"
                     :class="{
-                      'text-bg-secondary': !vMap[d.key],
-                      'text-bg-warning' : vMap[d.key]?.status === 'pending',
-                      'text-bg-success' : vMap[d.key]?.status === 'approved',
-                      'text-bg-danger'  : vMap[d.key]?.status === 'rejected'
+                      'verification-pending': vMap[d.key]?.status === 'pending',
+                      'verification-approved': vMap[d.key]?.status === 'approved',
+                      'verification-rejected': vMap[d.key]?.status === 'rejected'
                     }">
-                {{ vMap[d.key]?.status || 'none' }}
+                {{ ({ pending: '審査待ち', approved: '承認済み', rejected: '差し戻し' })[vMap[d.key]?.status] || '未提出' }}
               </span>
 
               <div class="d-flex gap-2">
-                <label class="btn btn-outline-primary btn-sm mb-0">
-                  画像選択
-                  <input type="file" accept="image/*" class="d-none" @change="e => onVerifyChange(d.key, e)">
+                <label v-if="!vMap[d.key] || vMap[d.key].status === 'rejected'" class="btn btn-outline-primary btn-sm mb-0">
+                  {{ vMap[d.key] ? '再提出' : '画像を選択' }}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" class="d-none" :disabled="busy" @change="e => onVerifyChange(d.key, e)">
                 </label>
                 <button
-                  v-if="vMap[d.key] && vMap[d.key].status === 'pending'"
+                  v-if="vMap[d.key] && vMap[d.key].status !== 'approved'"
                   class="btn btn-outline-secondary btn-sm"
                   @click="onVerifyDelete(vMap[d.key].id)">
                   削除
@@ -564,7 +561,7 @@ async function onVerifyDelete(pk) {
           </div>
         </div>
 
-        <p class="text-muted mt-2 mb-0">※ JPG/PNG をアップロードしてください。</p>
+        <p class="text-muted mt-2 mb-0">JPEG・PNG・WebPに対応しています。提出した画像は審査担当者が確認します。</p>
       </div>
     </div>
 
@@ -581,6 +578,11 @@ async function onVerifyDelete(pk) {
 </template>
 
 <style scoped>
+.verification-badge { background: #e8edf1; color: #263a49; }
+.verification-pending { background: #fff1c8; color: #5b3e04; }
+.verification-approved { background: #dcf2e5; color: #155537; }
+.verification-rejected { background: #ffe4e1; color: #8d2828; }
+
 .photo-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

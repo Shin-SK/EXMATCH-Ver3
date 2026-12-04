@@ -364,6 +364,11 @@ class Match(models.Model):
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='like')
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["from_user", "to_user"], name="core_match_unique_direction"),
+        ]
+
     def __str__(self):
         return f"{self.from_user} -> {self.to_user} ({self.status})"
 
@@ -409,7 +414,7 @@ class VerificationSubmission(models.Model):
         related_name='verifications'
     )
     doc_type    = models.CharField(max_length=20, choices=DocType.choices)
-    image        = models.ImageField(upload_to='verifications/%Y/%m/')
+    image        = models.ImageField(upload_to='verifications/%Y/%m/', blank=True)
     status        = models.CharField(
         max_length=10,
         choices=Status.choices,
@@ -438,6 +443,13 @@ class VerificationSubmission(models.Model):
 
 
 
+
+
+class VerificationDocument(models.Model):
+    submission = models.OneToOneField(
+        VerificationSubmission, on_delete=models.CASCADE, related_name="private_document",
+    )
+    image = models.BinaryField(editable=False)
 
 
 class Report(models.Model):

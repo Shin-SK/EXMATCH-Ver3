@@ -1,6 +1,7 @@
 # core/utils.py
 import math, requests
 import os
+from django.db import transaction
 from django.db.models import Q, Prefetch
 from core.models import Match, ProfileFieldValue, ProfileField
 import re
@@ -145,3 +146,31 @@ def message_send_denial(user, other):
     if not user.userprofile.can_send_message_to(other):
         return "FIRST_MESSAGE_ONLY"
     return None
+
+
+def lock_members(*member_ids):
+    return {
+        member.pk: member
+        for member in get_user_model()._base_manager.select_for_update()
+        .filter(pk__in=member_ids, is_active=True).order_by("pk")
+    }
+
+
+@transaction.atomic
+def register_like(sender, receiver):
+    members = lock_members(sender.pk, receiver.pk)
+    if sender.pk == receiver.pk or len(members) != 2 or conversation_is_blocked(sender, receiver):
+        return None
+
+    forward, _ = Match.objects.get_or_create(from_user=sender, to_user=receiver)
+    if forward.status == "unmatched":
+        forward.status = "like"
+        forward.save(update_fields=["status"])
+    reverse = Match.objects.filter(from_user=receiver, to_user=sender).first()
+    if not reverse or reverse.status == "unmatched":
+        return False
+    if forward.status != "matched" or reverse.status != "matched":
+        Match.objects.filter(pk__in=[forward.pk, reverse.pk]).update(status="matched")
+        forward.status = "matched"
+        forward.save(update_fields=["status"])
+    return True

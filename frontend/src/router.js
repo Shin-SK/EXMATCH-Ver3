@@ -12,6 +12,7 @@ const routes = [
       { path: 'mypage',     name: 'mypage',     component: () => import('@/views/MyPage.vue'),   meta:{ title:'MyPage' } },
       { path: 'search',      name: 'search',     component: () => import('@/views/Search.vue'), meta:{ title:'Search' } },
       { path: 'users/:uid', name: 'user-detail', component: () => import('@/views/UserProfileDetail.vue'), meta:{ title:'User' }, props:true },
+      { path: 'blocks', name: 'blocks', component: () => import('@/views/Blocks.vue'), meta: { title: 'ブロックした相手' } },
       { path: 'matches', component: () => import('@/views/Matches.vue'), meta: { title: 'Matches' } },
       { path: 'chats',      name: 'chats',      component: () => import('@/views/Chats.vue'),    meta:{ title:'Chats' } },
       { path: 'chats/:uid', name: 'chat-room',  component: () => import('@/views/ChatRoom.vue'), meta:{ title:'Chat' }, props:true },

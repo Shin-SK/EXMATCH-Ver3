@@ -10,7 +10,7 @@ from .api_views import (
     ChatUnreadMapAPI, ChatThreadReadAPI,
     MePreferenceAPI, RecommendationsAPI, MeDeactivateAPI,
 )
-from payments.api_views import PaymentsCheckoutAPI
+from payments.api_views import PaymentStatusAPI, PaymentsCheckoutAPI
 from core.api_contact import ContactAPI
 
 urlpatterns = [
@@ -42,6 +42,7 @@ urlpatterns = [
     path("footprints/",     FootprintsAPI.as_view(),   name="api_footprints"),
     path("chats/unread-map/", ChatUnreadMapAPI.as_view(), name="api_chat_unread_map"),
     path("chats/<int:user_id>/read/", ChatThreadReadAPI.as_view(), name="api_chat_read_thread"),
+    path("payments/status/", PaymentStatusAPI.as_view(), name="api_payment_status"),
     path("payments/checkout/", PaymentsCheckoutAPI.as_view(), name="api_payments_checkout"),
     path("contact/", ContactAPI.as_view(), name="api_contact"),
     path("me/preference/", MePreferenceAPI.as_view(), name="api_me_preference"),

@@ -61,7 +61,10 @@
 
   {# 1. まだ何もしていない #}
   {% else %}
-		<a class="btn btn-primary w-100 like" href="{% url 'follow_user' user_id=profile.user.id %}?next={{ request.path }}"><span class="material-symbols-outlined">favorite</span>いいね</a>
+		<form method="post" action="{% url 'follow_user' user_id=profile.user.id %}">
+			{% csrf_token %}
+			<button type="submit" class="btn btn-primary w-100 like"><span class="material-symbols-outlined">favorite</span>いいね</button>
+		</form>
   {% endif %}
 </div>
 

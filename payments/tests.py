@@ -57,3 +57,36 @@ class WebhookIdempotencyTestCase(TestCase):
             response = self.client.post("/payments/webhook/", data=b"{}", content_type="application/json")
         self.assertEqual(response.status_code, 200)
         self.assertFalse(Payment.objects.filter(user=self.user).exists())
+
+    def test_checkout_applies_entitlements_once_per_session(self):
+        event = {
+            "id": "evt_paid",
+            "type": "checkout.session.completed",
+            "data": {"object": {
+                "id": "cs_test_paid",
+                "client_reference_id": str(self.user.pk),
+                "payment_status": "paid",
+                "metadata": {"plan": "standard_3m", "option": "plus_3m"},
+            }},
+        }
+        with patch("payments.views.stripe.Webhook.construct_event", return_value=event):
+            first = self.client.post("/payments/webhook/", data=b"{}", content_type="application/json")
+            profile = self.user.userprofile
+            profile.refresh_from_db()
+            original_expiry = profile.plan_expiry
+            event["id"] = "evt_paid_duplicate_session"
+            second = self.client.post("/payments/webhook/", data=b"{}", content_type="application/json")
+        profile.refresh_from_db()
+        self.assertEqual((first.status_code, second.status_code), (200, 200))
+        self.assertEqual(Payment.objects.filter(user=self.user).count(), 1)
+        self.assertEqual(profile.plan_expiry, original_expiry)
+        self.assertTrue(profile.is_standard_plan())
+        self.assertTrue(profile.has_option)
+
+        from rest_framework.test import APIClient
+        api = APIClient()
+        api.force_authenticate(user=self.user)
+        self.assertEqual(api.get("/api/payments/status/", {"session_id": "cs_test_paid"}).data["status"], "paid")
+        other = User.objects.create_user(username="other-buyer")
+        api.force_authenticate(user=other)
+        self.assertEqual(api.get("/api/payments/status/", {"session_id": "cs_test_paid"}).data["status"], "pending")

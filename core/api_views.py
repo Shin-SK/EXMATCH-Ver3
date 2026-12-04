@@ -1,5 +1,10 @@
 # core/api_views.py
 from datetime import date, timedelta
+from io import BytesIO
+from uuid import uuid4
+
+from PIL import Image, ImageOps, UnidentifiedImageError
+from allauth.account.models import EmailAddress
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -20,7 +25,7 @@ from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from django.db.models import Subquery, OuterRef
+from django.db.models import Exists, Subquery, OuterRef
 
 # ── ファイルアップロード バリデーション ──
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -41,14 +46,22 @@ def _validate_image(f):
         )
     return None
 from .models import (UserProfile, ProfilePhoto, Match, Message, Block, Footprint, VerificationSubmission, ProfileField, ProfileFieldValue, Report, set_current_user,
-                     MatchingRuleSet,
+                     MatchingRuleSet, VerificationDocument,
 )
 from .api_serializers import (ProfileSerializer, PublicProfileSerializer, ProfileUpdateSerializer, ProfilePhotoSerializer, MatchSerializer, MessageSerializer, LikeReceivedSerializer, LikeSentSerializer, FootprintSerializer, UserBriefSerializer, ReportSerializer, VerificationSubmissionSerializer, ProfileFieldSerializer,
 )
 from .compat import score_candidate
-from .utils import contains_ng, conversation_is_blocked, message_send_denial
+from .utils import contains_ng, conversation_is_blocked, lock_members, message_send_denial, register_like
 
 User = get_user_model()
+
+
+def visible_profiles(viewer):
+    blocked_by_viewer = Block.objects.filter(blocker=viewer).values("blocked_id")
+    blocked_viewer = Block.objects.filter(blocked=viewer).values("blocker_id")
+    return (UserProfile.objects.filter(user__is_active=True, deleted_at__isnull=True)
+            .exclude(user_id__in=blocked_by_viewer)
+            .exclude(user_id__in=blocked_viewer))
 
 
 class _Base(APIView):
@@ -77,15 +90,9 @@ class ProfilesAPI(_Base):
         # ─────────────────────────────────────────────────────────────
         # 1) ベースQS（自分自身とブロック相手を除外）
         # ─────────────────────────────────────────────────────────────
-        blk_to = Block.objects.filter(blocker=request.user).values_list("blocked_id", flat=True)
-        blk_from = Block.objects.filter(blocked=request.user).values_list("blocker_id", flat=True)
-        qs = (UserProfile.objects
+        qs = (visible_profiles(request.user)
               .select_related("user")
               .exclude(user=request.user)
-              .exclude(user_id__in=blk_to)
-              .exclude(user_id__in=blk_from)
-              .filter(deleted_at__isnull=True)
-              .filter(user__is_active=True)
               .annotate(
                   _verification_count=Count(
                       'user__verifications',
@@ -258,20 +265,10 @@ class LikeAPI(_Base):
         if target_id == me.id:
             return Response({"detail": "自分にはいいねできません"}, status=400)
 
-        target = get_object_or_404(User.objects.all(), id=target_id)
-        # 自分→相手 を like（既存があればそのまま）
-        m, _ = Match.objects.get_or_create(
-            from_user=me, to_user=target, defaults={"status": "like"}
-        )
-
-        # 相手→自分 が既に like なら双方 matched
-        matched = Match.objects.filter(
-            from_user=target, to_user=me, status="like"
-        ).exists()
-        if matched:
-            Match.objects.filter(
-                Q(from_user=me, to_user=target) | Q(from_user=target, to_user=me)
-            ).update(status="matched")
+        target = get_object_or_404(visible_profiles(me).select_related("user"), user_id=target_id).user
+        matched = register_like(me, target)
+        if matched is None:
+            return Response({"detail": "この相手にはいいねできません"}, status=409)
 
         return Response({"ok": True, "matched": matched})
 
@@ -279,13 +276,18 @@ class MatchesAPI(_Base):
     """GET /api/matches/?page=1&partner_id=123"""
     def get(self, request):
         me = request.user
+        earlier_reverse = Match.objects.filter(
+            from_user_id=OuterRef("to_user_id"), to_user_id=OuterRef("from_user_id"),
+            status="matched", pk__lt=OuterRef("pk"),
+        )
         qs = (Match.objects
               .select_related(
                   "from_user", "from_user__userprofile",
                   "to_user", "to_user__userprofile",
               )
-              .filter(status="matched")
-              .filter(Q(from_user=me) | Q(to_user=me))
+              .filter(status="matched").filter(~Exists(earlier_reverse))
+              .filter(Q(from_user=me, to_user_id__in=visible_profiles(me).values("user_id")) |
+                      Q(to_user=me, from_user_id__in=visible_profiles(me).values("user_id")))
               .order_by("-id"))
         pid = request.query_params.get("partner_id")
         if pid:
@@ -323,9 +325,13 @@ class MessagesAPI(APIView):
         data = MessageSerializer(qs, many=True, context={"request": request}).data
         return Response({"items": data, "send_denial": message_send_denial(me, other)})
 
+    @transaction.atomic
     def post(self, request, user_id):
         me = request.user
-        other = get_object_or_404(User.objects.filter(is_active=True), id=user_id)
+        members = lock_members(me.pk, user_id)
+        if user_id not in members or me.pk not in members:
+            return Response({"detail": "ユーザーが見つかりません"}, status=404)
+        other = members[user_id]
         denial = message_send_denial(me, other)
         if denial:
             return Response({"detail_code": denial}, status=403)
@@ -356,15 +362,28 @@ class MessagesAPI(APIView):
 
 class BlockToggleAPI(_Base):
     """POST /api/block/<user_id>/toggle/"""
+    @transaction.atomic
     def post(self, request, user_id):
         me = request.user
-        other = get_object_or_404(User.objects.all(), id=user_id)
+        if me.pk == user_id:
+            return Response({"detail": "自分自身はブロックできません"}, status=400)
+        members = lock_members(me.pk, user_id)
+        if user_id not in members or me.pk not in members:
+            return Response({"detail": "ユーザーが見つかりません"}, status=404)
+        other = members[user_id]
         obj = Block.objects.filter(blocker=me, blocked=other).first()
         if obj:
             obj.delete()
             return Response({"ok": True, "blocked": False})
         Block.objects.create(blocker=me, blocked=other)
         return Response({"ok": True, "blocked": True})
+
+
+    @transaction.atomic
+    def delete(self, request, user_id):
+        lock_members(request.user.pk, user_id)
+        Block.objects.filter(blocker=request.user, blocked_id=user_id).delete()
+        return Response(status=204)
 
 
 # ↓ Likes受信一覧
@@ -374,7 +393,7 @@ class LikesReceivedAPI(_Base):
         me = request.user
         qs = (Match.objects
               .select_related("from_user", "from_user__userprofile")
-              .filter(to_user=me, status="like")
+              .filter(to_user=me, status="like", from_user_id__in=visible_profiles(me).values("user_id"))
               .order_by("-created_at"))
         paginator = PageNumberPagination()
         page = paginator.paginate_queryset(qs, request)
@@ -388,7 +407,7 @@ class FootprintsAPI(_Base):
         me = request.user
         qs = (Footprint.objects
               .select_related("from_user", "from_user__userprofile")
-              .filter(to_user=me)
+              .filter(to_user=me, from_user_id__in=visible_profiles(me).values("user_id"))
               .order_by("-created_at"))
         paginator = PageNumberPagination()
         page = paginator.paginate_queryset(qs, request)
@@ -400,14 +419,9 @@ class FootprintsAPI(_Base):
 class ProfileDetailAPI(_Base):
     """GET /api/profiles/<user_id>/"""
     def get(self, request, user_id):
-        me = request.user
-        blocked_by_me = Block.objects.filter(blocker=me).values("blocked_id")
-        blocked_me = Block.objects.filter(blocked=me).values("blocker_id")
-        profiles = (UserProfile.objects.select_related("user")
-                    .filter(user__is_active=True, deleted_at__isnull=True)
-                    .exclude(user_id__in=blocked_by_me)
-                    .exclude(user_id__in=blocked_me))
-        profile = get_object_or_404(profiles, user_id=user_id)
+        profile = get_object_or_404(
+            visible_profiles(request.user).select_related("user"), user_id=user_id,
+        )
         return Response(PublicProfileSerializer(profile, context={"request": request}).data)
 
 
@@ -426,6 +440,7 @@ class ChatThreadsAPI(_Base):
                 default=F('sender_id'),
                 output_field=IntegerField(),
             ))
+            .filter(partner_id__in=visible_profiles(me).values("user_id"))
             .values('partner_id')
             .annotate(last_msg_id=Max('id'))
             .order_by('-last_msg_id')[:200]
@@ -647,9 +662,6 @@ class VerificationsAPI(_Base):
         valid = {c for c,_ in VerificationSubmission.DocType.choices}
         if doc_type not in valid:
             return Response({"detail": f"doc_typeは{sorted(valid)}から選んでください"}, status=400)
-        if VerificationSubmission.objects.filter(user=me, doc_type=doc_type).exists():
-            return Response({"detail": "この種類は既に提出済みです"}, status=400)
-
         f = request.FILES.get("image")
         if not f:
             return Response({"detail":"imageは必須です"}, status=400)
@@ -657,8 +669,33 @@ class VerificationsAPI(_Base):
         if err:
             return err
 
-        obj = VerificationSubmission.objects.create(user=me, doc_type=doc_type, image=f)
-        return Response(VerificationSubmissionSerializer(obj, context={"request": request}).data, status=201)
+        try:
+            with Image.open(f) as source:
+                if source.format not in {"JPEG", "PNG", "WEBP"} or source.width * source.height > 24_000_000:
+                    return Response({"detail": "画像の形式またはサイズをご確認ください"}, status=400)
+                clean_image = ImageOps.exif_transpose(source).convert("RGB")
+                clean_image.thumbnail((2400, 2400))
+                image_bytes = BytesIO()
+                clean_image.save(image_bytes, format="JPEG", quality=90)
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
+            return Response({"detail": "有効な画像を選択してください"}, status=400)
+
+        with transaction.atomic():
+            get_user_model().objects.select_for_update().get(pk=me.pk, is_active=True)
+            obj, created = VerificationSubmission.objects.get_or_create(user=me, doc_type=doc_type)
+            if not created:
+                if obj.status != VerificationSubmission.Status.REJECTED:
+                    return Response({"detail": "この種類は既に提出済みです"}, status=400)
+                obj.status = VerificationSubmission.Status.PENDING
+                obj.reviewer = None
+                obj.reviewed_at = None
+                obj.submitted_at = timezone.now()
+                obj.save(update_fields=["status", "reviewer", "reviewed_at", "submitted_at"])
+            VerificationDocument.objects.update_or_create(
+                submission=obj, defaults={"image": image_bytes.getvalue()},
+            )
+        return Response(VerificationSubmissionSerializer(obj).data, status=201)
+
 
 
 # 本人確認: 削除（自分の & 未審査のみ）
@@ -666,10 +703,13 @@ class VerificationDeleteAPI(_Base):
     """DELETE /api/verifications/<int:pk>/"""
     def delete(self, request, pk):
         me = request.user
-        obj = get_object_or_404(VerificationSubmission.objects.filter(user=me, id=pk))
-        if obj.status != VerificationSubmission.Status.PENDING:
-            return Response({"detail":"審査中/承認済みは削除できません"}, status=400)
-        obj.delete()
+        with transaction.atomic():
+            obj = get_object_or_404(VerificationSubmission.objects.select_for_update(), user=me, id=pk)
+            if obj.status == VerificationSubmission.Status.APPROVED:
+                return Response({"detail": "承認済みの書類は取り下げられません"}, status=400)
+            if obj.image:
+                return Response({"detail": "旧形式の書類の取り下げはお問い合わせください"}, status=409)
+            obj.delete()
         return Response({"ok": True})
 
 
@@ -812,7 +852,7 @@ class LikesSentAPI(_Base):
         me = request.user
         qs = (Match.objects
               .select_related("to_user", "to_user__userprofile")
-              .filter(from_user=me, status="like")
+              .filter(from_user=me, status="like", to_user_id__in=visible_profiles(me).values("user_id"))
               .order_by("-created_at"))
         tid = request.query_params.get("to_user_id")
         if tid:
@@ -872,11 +912,9 @@ class ChatUnreadMapAPI(_Base):
             user=me, content_type=ct, verb='message', is_read=False
         ).values_list('object_id', flat=True)
 
-        if not unread_mids:
-            return Response({"count": 0, "by_sender": {}})
-
         rows = (Message.objects
-                .filter(id__in=list(unread_mids))
+                .filter(id__in=unread_mids, receiver=me,
+                        sender_id__in=visible_profiles(me).values("user_id"))
                 .values('sender_id')
                 .annotate(cnt=Count('id')))
 
@@ -892,11 +930,9 @@ class ChatThreadReadAPI(_Base):
     def post(self, request, user_id):
         me = request.user
         ct = ContentType.objects.get_for_model(Message)
-        mids = list(Message.objects.filter(
-            sender_id=user_id, receiver_id=me.id
-        ).values_list('id', flat=True))
-        if not mids:
-            return Response({"ok": True, "changed": 0})
+        mids = Message.objects.filter(
+            sender_id=user_id, receiver_id=me.id,
+        ).values_list("id", flat=True)
         changed = Notification.objects.filter(
             user=me, content_type=ct, object_id__in=mids, is_read=False
         ).update(is_read=True)
@@ -996,30 +1032,38 @@ class MeDeactivateAPI(_Base):
     """POST /api/me/deactivate/ - 退会（ソフトデリート）"""
     def post(self, request):
         me = request.user
-        prof = me.userprofile
-
         with transaction.atomic():
+            me = get_user_model().objects.select_for_update().get(pk=me.pk)
+            prof = me.userprofile
+            VerificationDocument.objects.filter(submission__user=me).delete()
+            VerificationSubmission.objects.filter(user=me, image="").delete()
             # ProfilePhoto も削除
             ProfilePhoto.objects.filter(user=me).delete()
+            ProfileFieldValue.objects.filter(user_profile=prof).delete()
 
             # ソフトデリート: 個人情報を匿名化
             prof.deleted_at = timezone.now()
             prof.nickname = "退会済みユーザー"
             prof.bio = ""
+            prof.date_of_birth = None
             prof.profile_image = None
             prof.lciq_image = None
-            prof.id_doc_image = None
             prof.latitude = None
             prof.longitude = None
             prof.save(update_fields=[
-                "deleted_at", "nickname", "bio",
+                "deleted_at", "nickname", "bio", "date_of_birth",
                 "profile_image", "lciq_image", "id_doc_image",
                 "latitude", "longitude",
             ])
 
-            # ユーザーを無効化
+            EmailAddress.objects.filter(user=me).delete()
             me.is_active = False
-            me.save(update_fields=["is_active"])
+            me.username = f"retired-{uuid4().hex}"
+            me.email = ""
+            me.first_name = ""
+            me.last_name = ""
+            me.set_unusable_password()
+            me.save(update_fields=["is_active", "username", "email", "first_name", "last_name", "password"])
 
             # トークン失効
             from rest_framework.authtoken.models import Token

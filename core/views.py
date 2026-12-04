@@ -27,10 +27,10 @@ from django.core.exceptions import ImproperlyConfigured
 from django.templatetags.static import static
 
 from .filters import DynamicProfileFilter
-from .forms import ProfileEditForm, DynamicProfileFieldForm, VerificationUploadForm
+from .forms import ProfileEditForm, DynamicProfileFieldForm
 from .models import UserProfile, Match, Message, Footprint, ProfileFieldValue, ProfileField, VerificationSubmission, Report, Block
 from notifications.models import Notification
-from core.utils import get_matched_users, attach_normal_pfv, contains_ng, order_by_quality, conversation_is_blocked, message_send_denial
+from core.utils import get_matched_users, attach_normal_pfv, contains_ng, order_by_quality, conversation_is_blocked, lock_members, message_send_denial, register_like
 
 
 @login_required
@@ -173,12 +173,6 @@ def likes_received_list(request):
 @login_required
 def profile_edit(request):
 	profile = request.user.userprofile
-	doc_pairs = [
-		('doc_identify','身分証明書'),
-		('doc_single','独身証明書'),
-		('doc_income','年収証明書'),
-		('doc_graduate','卒業証明書'),
-	]
 	if request.method == 'POST':
 		# 通常のUserProfile固定項目用 (bio, blood_typeなど)
 		form_fixed = ProfileEditForm(request.POST, request.FILES, instance=profile)
@@ -186,38 +180,17 @@ def profile_edit(request):
 		# 動的項目用
 		form_dynamic = DynamicProfileFieldForm(request.POST, user_profile=profile)
 
-		form_verify  = VerificationUploadForm(request.POST, request.FILES)
-
-		if all([form_fixed.is_valid(), form_dynamic.is_valid(), form_verify.is_valid()]):
+		if any(name.startswith("doc_") for name in request.FILES):
+			return redirect(f"{settings.FRONTEND_BASE_URL}/profile/edit")
+		if form_fixed.is_valid() and form_dynamic.is_valid():
 			with transaction.atomic():
 				form_fixed.save()
 				form_dynamic.save()
-
-				# ── 提出画像を保存 or 更新 ──────────────────
-				for field, doc_type in (
-					('doc_identify',	VerificationSubmission.DocType.IDENTIFY),
-					('doc_single',		VerificationSubmission.DocType.SINGLE),
-					('doc_income',		VerificationSubmission.DocType.INCOME),
-					('doc_graduate',	VerificationSubmission.DocType.GRADUATE),
-				):
-					file = form_verify.cleaned_data.get(field)
-					if file:
-						VerificationSubmission.objects.update_or_create(
-							user=request.user,
-							doc_type=doc_type,
-							defaults={
-								'image'		: file,
-								'status'	: VerificationSubmission.Status.PENDING,
-								'reviewed_at': None,
-								'reviewer'	: None,
-							}
-						)
 			return redirect('my_page')
 
 	else:
 		form_fixed = ProfileEditForm(instance=profile)
 		form_dynamic = DynamicProfileFieldForm(user_profile=profile)
-		form_verify  = VerificationUploadForm()
 
 	normal_fields = []
 	plus_fields   = []
@@ -230,11 +203,11 @@ def profile_edit(request):
 			normal_fields.append(form_dynamic[fname])
 
 	return render(request, 'core/profile_edit.html', {
+		"frontend_profile_url": f"{settings.FRONTEND_BASE_URL}/profile/edit",
 		'form_fixed': form_fixed,
 		'form_dynamic': form_dynamic,
 		'normal_fields'   : normal_fields,
 		'plus_fields'	 : plus_fields,
-		'form_verify' : form_verify,
 	})
 
 
@@ -354,49 +327,10 @@ def follow_list(request):
 
 @login_required
 def follow_user(request, user_id):
-	"""
-	特定のユーザーをフォロー（いいね）する処理。
-	すでに同じ (from_user, to_user) のレコードがある場合は何もしない。
-	もし相手からの "like" が既にあれば両方 'matched' に更新。
-	"""
-	target_user = get_user_model().objects.get(id=user_id)
-	if target_user == request.user:
-		return redirect('user_list')  # 自分自身にはいいねしない
-
-	# 既存の from_user→to_user レコードがあるかチェック
-	existing_match = Match.objects.filter(
-		from_user=request.user,
-		to_user=target_user
-	).first()
-
-	if existing_match:
-		# 既にいいね済み
-		return redirect(request.GET.get("next", "userprofile_list"))
-
-	# 新規に「いいね」を作成
-	my_match = Match.objects.create(
-		from_user=request.user,
-		to_user=target_user,
-		status='like'
-	)
-
-	# 相手→自分が "like" だったら、両方 matched に更新
-	try:
-		opposite_match = Match.objects.get(
-			from_user=target_user,
-			to_user=request.user,
-			status='like'
-		)
-		# 相手からのいいねが既に存在する -> マッチ成立
-		my_match.status = 'matched'
-		my_match.save()
-		opposite_match.status = 'matched'
-		opposite_match.save()
-	except Match.DoesNotExist:
-		# 相手からまだいいねが来ていない
-		pass
-
-	return redirect(request.GET.get("next", "userprofile_list"))
+	target_user = get_object_or_404(get_user_model().objects.filter(is_active=True), id=user_id)
+	if request.method == "POST":
+		register_like(request.user, target_user)
+	return redirect("user_profile_detail", user_id=user_id)
 
 
 @login_required
@@ -466,11 +400,13 @@ def chat_room(request, user_id):
 
 	if request.method == "POST":
 		text = request.POST.get("text", "").strip()
-		if denial:
-			return HttpResponseForbidden()
 		if not text or len(text) > 2000 or contains_ng(text):
 			return JsonResponse({"ok": False, "msg": "メッセージの内容をご確認ください。"}, status=400)
-		Message.objects.create(sender=request.user, receiver=target_user, text=text)
+		with transaction.atomic():
+			members = lock_members(request.user.pk, target_user.pk)
+			if len(members) != 2 or message_send_denial(request.user, target_user):
+				return HttpResponseForbidden()
+			Message.objects.create(sender=request.user, receiver=target_user, text=text)
 		return redirect("chat_room", user_id=target_user.id)
 
 	# メッセージ一覧取得 …（以下そのまま） -----------------------

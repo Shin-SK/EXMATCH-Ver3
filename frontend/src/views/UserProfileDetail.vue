@@ -16,6 +16,9 @@ const uid = ref(String(route.params.uid))
 
 const loading = ref(true)
 const err = ref('')
+const actionError = ref('')
+const reportComplete = ref(false)
+const sendingReport = ref(false)
 const prof = ref(null)
 
 const isMatched = ref(false)
@@ -46,7 +49,10 @@ async function checkLiked(userId){
 }
 
 async function load(){
-  loading.value = true; err.value=''
+  loading.value = true
+  err.value = ''
+  actionError.value = ''
+  reportComplete.value = false
   try{
     const [p] = await Promise.all([ fetchProfile(uid.value) ])
     prof.value = p
@@ -56,7 +62,7 @@ async function load(){
       checkLiked(uid.value),
     ])
   }catch(e){
-    err.value = '読み込みに失敗しました'
+    err.value = e?.response?.status === 404 ? 'このプロフィールは表示できません。' : '読み込みに失敗しました。'
     console.error('[UserProfileDetail]', e?.response?.status, e?.response?.data || e)
   }finally{
     loading.value = false
@@ -66,11 +72,12 @@ async function load(){
 async function doLike(){
   if (sendingLike.value) return
   sendingLike.value = true
+  actionError.value = ''
   try{
     const r = await likeUser(uid.value)
     if(r?.matched){ router.push(`/chats/${uid.value}`) }
-    else { isLiked.value = true; alert('いいねを送りました') }
-  }catch(e){ alert('送信に失敗しました') }
+    else { isLiked.value = true }
+  }catch(e){ actionError.value = e?.response?.data?.detail || '送信に失敗しました。' }
   finally{ sendingLike.value = false }
 }
 
@@ -84,15 +91,23 @@ async function doToggleBlock(){
   try{
     const r = await toggleBlock(uid.value)
     isBlocked.value = !!r.blocked
-  }catch(e){ alert('操作に失敗しました') }
+    if (r.blocked) await router.replace({ name: 'blocks' })
+  }catch(e){ actionError.value = e?.response?.data?.detail || 'ブロックできませんでした。' }
   finally{ sendingBlock.value = false }
 }
 
 async function submitReport(){
-  try{
+  if (sendingReport.value || reportComplete.value) return
+  sendingReport.value = true
+  actionError.value = ''
+  try {
     await createReport(uid.value, report.value.reason, report.value.comment || '', !!report.value.anonymous)
-    alert('通報を受け付けました。ご協力ありがとうございます。')
-  }catch(e){ alert('送信に失敗しました') }
+    reportComplete.value = true
+  } catch (e) {
+    actionError.value = e?.response?.data?.detail || '通報を送信できませんでした。'
+  } finally {
+    sendingReport.value = false
+  }
 }
 
 onMounted(load)
@@ -112,6 +127,7 @@ watch(() => route.params.uid, v => { uid.value = String(v); load() })
 
     <template v-else>
       <ProfileCard :user="prof" />
+      <p v-if="actionError" role="alert" class="alert alert-danger">{{ actionError }}</p>
 
       <!-- アクション -->
       <div class="actions my-3">
@@ -138,7 +154,8 @@ watch(() => route.params.uid, v => { uid.value = String(v); load() })
       </div>
 
       <div id="reportBox" class="collapse mt-2">
-        <form @submit.prevent="submitReport" class="report-form">
+        <p v-if="reportComplete" role="status">通報を受け付けました。</p>
+        <form v-else @submit.prevent="submitReport" class="report-form">
           <div class="mb-2">
             <label class="form-label fs-6">理由</label>
             <select v-model="report.reason" class="form-select" required>
@@ -153,7 +170,7 @@ watch(() => route.params.uid, v => { uid.value = String(v); load() })
             <input id="anon" class="form-check-input" type="checkbox" v-model="report.anonymous">
             <label class="form-check-label" for="anon">匿名で通報</label>
           </div>
-          <button type="submit" class="btn btn-secondary btn-sm">送信</button>
+          <button type="submit" class="btn btn-secondary btn-sm" :disabled="sendingReport">送信</button>
         </form>
       </div>
     </template>

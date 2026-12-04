@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework import status
 
 # 既存の価格テーブルを使い回し
+from .models import Payment
 from .views import PLAN_PRICE, OPTION_PRICE, OPTION_PRICE_HALF
 
 class PaymentsCheckoutAPI(APIView):
@@ -46,3 +47,14 @@ class PaymentsCheckoutAPI(APIView):
             metadata={"plan": plan, "option": (options[0] if options else "")},
         )
         return Response({"url": session.url}, status=status.HTTP_201_CREATED)
+
+
+class PaymentStatusAPI(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        session_id = request.query_params.get("session_id", "")
+        if not session_id.startswith("cs_") or len(session_id) > 255:
+            return Response({"detail": "決済情報をご確認ください。"}, status=400)
+        paid = Payment.objects.filter(user=request.user, checkout_session_id=session_id).exists()
+        return Response({"status": "paid" if paid else "pending"})

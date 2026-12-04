@@ -1,6 +1,10 @@
 # core/admin.py
 from django.contrib import admin
 from django.http import HttpResponse
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import get_object_or_404
+from django.urls import path, reverse
+from django.utils.html import format_html
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from .utils import geocode_address
@@ -9,7 +13,7 @@ from .models import (
     UserProfile, ProfilePhoto, Match, Message,
     ProfileField, ProfileFieldValue,
     Footprint, VerificationSubmission, Report, Block,
-    MatchingRuleSet, MatchingRule,
+    MatchingRuleSet, MatchingRule, VerificationDocument,
 )
 
 # === import-export ===
@@ -247,7 +251,39 @@ class VerificationSubmissionAdmin(CSVOnlyAdmin):
     list_display = ('user','doc_type','status','submitted_at','reviewed_at')
     list_filter = ('doc_type','status')
     search_fields = ('user__username',)
-    readonly_fields = ('submitted_at',)
+    exclude = ("image",)
+    readonly_fields = ("submitted_at", "reviewed_at", "reviewer", "document_link")
+
+    def get_urls(self):
+        return [
+            path("<int:pk>/document/", self.admin_site.admin_view(self.download_document),
+                 name="core_verificationsubmission_document"),
+        ] + super().get_urls()
+
+    @admin.display(description="審査用書類")
+    def document_link(self, obj):
+        if not obj or not obj.pk:
+            return "未提出"
+        if not VerificationDocument.objects.filter(submission=obj).exists():
+            return "旧形式の書類。移行状況を確認してください。" if obj.image else "書類なし"
+        url = reverse("admin:core_verificationsubmission_document", args=[obj.pk])
+        return format_html('<a href="{}">画像をダウンロード</a>', url)
+
+    def download_document(self, request, pk):
+        submission = get_object_or_404(self.get_queryset(request), pk=pk)
+        if not self.has_change_permission(request, submission):
+            raise PermissionDenied
+        document = get_object_or_404(VerificationDocument, submission=submission)
+        response = HttpResponse(bytes(document.image), content_type="image/jpeg")
+        response["Content-Disposition"] = 'attachment; filename="verification.jpg"'
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    def save_model(self, request, obj, form, change):
+        if "status" in form.changed_data and obj.status != VerificationSubmission.Status.PENDING:
+            obj.reviewed_at = timezone.now()
+            obj.reviewer = request.user
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(Report)

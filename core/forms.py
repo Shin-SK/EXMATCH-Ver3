@@ -22,7 +22,6 @@ class ProfileEditForm(forms.ModelForm):
             'main_area',
             'lciq_score',
             'lciq_image',
-            "id_doc_image",
         ]
         labels = {
             "bio": "自己紹介",
@@ -32,7 +31,6 @@ class ProfileEditForm(forms.ModelForm):
             "main_area": "メインエリア",
             "lciq_score": "LCIQスコア",
             "lciq_image": "LCIQ診断スクショ",
-            "id_doc_image": "本人確認書類（表面）",
         }
 
         widgets = {
@@ -41,7 +39,6 @@ class ProfileEditForm(forms.ModelForm):
             "gender":forms.RadioSelect,
             "sexual_object_pref":forms.RadioSelect,
             "lciq_image": FileInput(attrs={"class": "filepond"}),
-            "id_doc_image": FileInput(attrs={"class": "filepond"}),
         }
 
 
@@ -214,15 +211,3 @@ class ContactForm(forms.Form):
             "email": user.email,
             "name":  name,
         })
-
-
-
-class VerificationUploadForm(forms.Form):
-	doc_identify	= forms.ImageField(label='身分証明書', required=False,
-						widget=forms.ClearableFileInput(attrs={'class':'filepond'}))
-	doc_single		= forms.ImageField(label='独身証明書', required=False,
-						widget=forms.ClearableFileInput(attrs={'class':'filepond'}))
-	doc_income		= forms.ImageField(label='年収証明書', required=False,
-						widget=forms.ClearableFileInput(attrs={'class':'filepond'}))
-	doc_graduate	= forms.ImageField(label='卒業証明書', required=False,
-						widget=forms.ClearableFileInput(attrs={'class':'filepond'}))

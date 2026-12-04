@@ -105,7 +105,7 @@ def notify_message(sender, instance, created, **kwargs):
 			"from_user":    instance.sender,
 			"to_profile":   instance.receiver.userprofile,
 			"from_profile": instance.sender.userprofile,
-			"snippet":      instance.text[:60],
+			"snippet":      "",
 			"now":          timezone.now(),
 		},
 	)

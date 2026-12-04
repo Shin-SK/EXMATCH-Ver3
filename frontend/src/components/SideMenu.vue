@@ -36,6 +36,7 @@ async function doLogout() {
 				<router-link to="/mypage">マイページ<IconChevronRight :size="16" /></router-link>
 				<router-link to="/search">検索<IconChevronRight :size="16" /></router-link>
 				<router-link to="/chats">メッセージ<IconChevronRight :size="16" /></router-link>
+				<router-link to="/blocks">ブロックした相手<IconChevronRight :size="16" /></router-link>
 				<router-link to="/profile/edit">設定<IconChevronRight :size="16" /></router-link>
 			</div>
 

@@ -9,7 +9,7 @@ from core.models import UserProfile
 
 @receiver(post_save, sender=Payment)
 def update_user_profile_plan(sender, instance, created, **kwargs):
-    if not created:
+    if not created or instance.checkout_session_id:
         return  # 新規作成時のみ
 
     user = instance.user

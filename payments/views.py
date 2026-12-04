@@ -40,6 +40,9 @@ OPTION_PRICE = {
     "plus_12m": "price_1RULcOF2VxVQdhvz70SxEK2y",
 }
 
+OPTION_MONTHS = {"plus_1m": 1, "plus_3m": 3, "plus_6m": 6, "plus_12m": 12}
+
+
 OPTION_PRICE_HALF = {
     "plus_1m":  "price_1RULgPF2VxVQdhvzGVbPEQ1H",
     "plus_3m":  "price_1RULgxF2VxVQdhvzvfswn8sQ",
@@ -64,9 +67,11 @@ def stripe_webhook(request):
         return HttpResponse(status=400)
 
     event_id = event.get("id", "")
+    if not event_id:
+        return HttpResponseBadRequest("Missing event ID")
     event_type = event.get("type", "")
 
-    if event_type != "checkout.session.completed":
+    if event_type not in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
         return HttpResponse(status=200)
 
     # 冪等性チェック: 処理済みイベントなら即200返却
@@ -82,18 +87,18 @@ def stripe_webhook(request):
         user_id = s.get("client_reference_id")
         logger.info("Webhook completed session=%s uid=%s", session_id, user_id)
 
-        if not user_id:
-            return HttpResponse(status=200)
+        if not user_id or not session_id:
+            return HttpResponseBadRequest("Missing checkout reference")
 
         User = get_user_model()
         user = User.objects.get(id=user_id)
 
-        plan   = (s.get("metadata") or {}).get("plan") or "standard_1m"
+        plan   = (s.get("metadata") or {}).get("plan")
         option = (s.get("metadata") or {}).get("option") or None
 
         info = PLAN_INFO.get(plan)
-        if not info:
-            return HttpResponseBadRequest("Unknown plan")
+        if not info or (option and option not in OPTION_MONTHS):
+            return HttpResponseBadRequest("Unknown checkout product")
         bonus_months = info["bonus"] if getattr(settings, "CAMPAIGN_BONUS_ACTIVE", False) else 0
         total_months = info["base"] + bonus_months
 
@@ -110,11 +115,21 @@ def stripe_webhook(request):
             prof = UserProfile.objects.select_for_update().get(user=user)
             now = timezone.now()
             effective_from = max(now, prof.plan_expiry or now)
-            Payment.objects.create(user=user, plan=plan, option=option)
+            _, new_payment = Payment.objects.get_or_create(
+                checkout_session_id=session_id,
+                defaults={"user": user, "plan": plan, "option": option},
+            )
+            if not new_payment:
+                return HttpResponse(status=200)
 
             prof.plan = "standard"
             prof.plan_expiry = effective_from + relativedelta(months=total_months)
-            prof.save(update_fields=["plan", "plan_expiry"])
+            fields = ["plan", "plan_expiry"]
+            if option:
+                option_from = max(now, prof.option_expiry or now)
+                prof.option_expiry = option_from + relativedelta(months=OPTION_MONTHS[option])
+                fields.append("option_expiry")
+            prof.save(update_fields=fields)
 
         logger.info("Webhook event %s processed: user=%s plan=%s months=%d", event_id, user_id, plan, total_months)
         return HttpResponse(status=200)
@@ -155,8 +170,6 @@ def create_checkout_session(request):
             line_items.append({"price": opt_price_id, "quantity": 1})
 
     # ──③ 以降は元のまま ──────────────────────────────────
-    if not line_items:
-        return redirect("payments:checkout_form")
 
     session = stripe.checkout.Session.create(
         mode="payment",
@@ -177,4 +190,5 @@ def payment_success(request):
     # Stripeに問い合わせして Paymentを作る or サンクスページを返す
     session_id = request.GET.get('session_id')
 
-    return render(request, 'payments/success.html')
+    suffix = f"?session_id={session_id}" if session_id and session_id.isascii() and session_id.replace("_", "").isalnum() else ""
+    return redirect(f"{settings.FRONTEND_BASE_URL}/plan/success{suffix}")
