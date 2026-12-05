@@ -48,8 +48,8 @@ function buildSamples(count, gender = 'female') {
   })
 }
 
-const femaleProfiles = buildSamples(8, 'female')
-const maleProfiles = buildSamples(8, 'male')
+const femaleProfiles = buildSamples(10, 'female')
+const maleProfiles = buildSamples(10, 'male')
 const visibleProfiles = computed(() =>
   currentLoop.value === 'female' ? femaleProfiles : maleProfiles
 )
@@ -239,46 +239,52 @@ onUnmounted(() => {
       </header>
 
       <main class="lp-main">
-        <!-- Hero -->
+        <!-- Hero: 2人が歩く未来イメージKV -->
         <section class="lp-hero" aria-labelledby="lp-hero-title">
-          <div class="lp-hero__copy">
-            <span class="lp-eyebrow">EXMarry® 運営の真剣婚活アプリ</span>
-            <h1 id="lp-hero-title" class="lp-hero__title">
-              本気で出会う。<br />相性から始める婚活。
-            </h1>
-            <p class="lp-hero__desc">
-              ちゃんとした人と出会い、そのために成長する。
-              恋愛偏差値®（LCIQ）と本人確認で、誠実に向き合えるお相手探しをサポートします。
-            </p>
-          </div>
-
-          <div class="lp-hero__media">
-            <img src="/img/honki-1.webp" alt="真剣な出会いのイメージ" />
-          </div>
-
-          <div class="lp-hero__trust">
-            <div class="lp-trust-chip">
-              <IconSparkles :size="18" :stroke-width="1.75" aria-hidden="true" />
-              <span>LCIQ相性診断</span>
-            </div>
-            <div class="lp-trust-chip">
-              <IconShieldCheck :size="18" :stroke-width="1.75" aria-hidden="true" />
-              <span>公的書類確認</span>
-            </div>
-            <div class="lp-trust-chip">
-              <IconHeart :size="18" :stroke-width="1.75" aria-hidden="true" />
-              <span>成婚料 0円</span>
+          <div class="lp-hero__visual">
+            <img
+              src="/img/kv.webp"
+              alt="緑の並木道を並んで歩く二人"
+              class="lp-hero__img"
+              fetchpriority="high"
+            />
+            <div class="lp-hero__scrim" aria-hidden="true" />
+            <div class="lp-hero__overlay">
+              <span class="lp-hero__eyebrow">EXMarry® 運営の真剣婚活</span>
+              <h1 id="lp-hero-title" class="lp-hero__title">
+                本気で出会う。<br />相性から始める未来。
+              </h1>
+              <p class="lp-hero__desc">
+                ちゃんとした人と出会い、そのために成長する。LCIQ®と本人確認で、誠実な出会いをお届けします。
+              </p>
             </div>
           </div>
 
-          <div class="lp-cta-stack">
-            <router-link to="/signup" class="lp-btn-primary">
-              <span>無料で登録をはじめる</span>
-              <IconChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
-            </router-link>
-            <router-link :to="loginHref" class="lp-btn-secondary">
-              すでにアカウントをお持ちの方（ログイン）
-            </router-link>
+          <div class="lp-hero__panel">
+            <div class="lp-cta-stack">
+              <router-link to="/signup" class="lp-btn-primary">
+                <span>無料で登録をはじめる</span>
+                <IconChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
+              </router-link>
+              <router-link :to="loginHref" class="lp-btn-secondary">
+                すでにアカウントをお持ちの方（ログイン）
+              </router-link>
+            </div>
+
+            <div class="lp-hero__trust">
+              <div class="lp-trust-chip">
+                <IconSparkles :size="18" :stroke-width="1.75" aria-hidden="true" />
+                <span>LCIQ相性診断</span>
+              </div>
+              <div class="lp-trust-chip">
+                <IconShieldCheck :size="18" :stroke-width="1.75" aria-hidden="true" />
+                <span>公的書類確認</span>
+              </div>
+              <div class="lp-trust-chip">
+                <IconHeart :size="18" :stroke-width="1.75" aria-hidden="true" />
+                <span>成婚料 0円</span>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -343,20 +349,39 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <div class="lp-sample-strip no-scrollbar">
-            <router-link
-              v-for="u in visibleProfiles"
-              :key="u.id"
-              to="/signup"
-              class="lp-sample-card photo-blurred-wrap"
-              aria-label="無料登録してお相手を見る"
-            >
-              <img :src="u.img" alt="" loading="lazy" class="photo-blurred-img" />
-              <span class="lp-sample-card__pill">
-                <IconLock :size="12" :stroke-width="2" aria-hidden="true" />
-                <span>本人確認で鮮明に</span>
-              </span>
-            </router-link>
+          <div class="lp-marquee" aria-label="所属会員イメージの自動スライド">
+            <div :key="currentLoop" class="lp-marquee__track">
+              <div class="lp-marquee__group">
+                <router-link
+                  v-for="u in visibleProfiles"
+                  :key="u.id"
+                  to="/signup"
+                  class="lp-sample-card photo-blurred-wrap"
+                  aria-label="無料登録してお相手を見る"
+                >
+                  <img :src="u.img" alt="" loading="lazy" class="photo-blurred-img" />
+                  <span class="lp-sample-card__pill">
+                    <IconLock :size="12" :stroke-width="2" aria-hidden="true" />
+                    <span>本人確認で鮮明に</span>
+                  </span>
+                </router-link>
+              </div>
+              <div class="lp-marquee__group" aria-hidden="true">
+                <router-link
+                  v-for="u in visibleProfiles"
+                  :key="`${u.id}-dup`"
+                  to="/signup"
+                  tabindex="-1"
+                  class="lp-sample-card photo-blurred-wrap"
+                >
+                  <img :src="u.img" alt="" loading="lazy" class="photo-blurred-img" />
+                  <span class="lp-sample-card__pill">
+                    <IconLock :size="12" :stroke-width="2" aria-hidden="true" />
+                    <span>本人確認で鮮明に</span>
+                  </span>
+                </router-link>
+              </div>
+            </div>
           </div>
         </section>
 

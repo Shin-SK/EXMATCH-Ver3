@@ -5,6 +5,7 @@ import {
   IconHeart,
   IconLoader2,
   IconLock,
+  IconMapPin,
   IconMessageCircle,
   IconRosetteDiscountCheckFilled,
   IconUser,
@@ -23,6 +24,11 @@ const props = defineProps({
   blurred: { type: Boolean, default: null },
   viewerMe: { type: Object, default: null },
   placeholders: { type: Boolean, default: false },
+  variant: {
+    type: String,
+    default: 'feed',
+    validator: (v) => ['feed', 'compact'].includes(v),
+  },
 })
 
 const emit = defineEmits(['like', 'message', 'open', 'unlock'])
@@ -83,8 +89,11 @@ function onUnlockPhoto() {
 </script>
 
 <template>
-  <article class="user-card">
-    <!-- 写真エリア（4:5、最大2バッジ、未確認時はブラー＋下端ロックピル） -->
+  <article
+    class="user-card"
+    :class="`user-card--${props.variant}`"
+  >
+    <!-- 写真エリア（4:5 大判ビジュアル、最大2バッジ、未確認時はブラー＋下端ロックピル） -->
     <div class="user-card__media" :class="{ 'photo-blurred-wrap': isBlurred }">
       <button
         v-if="isBlurred"
@@ -102,13 +111,13 @@ function onUnlockPhoto() {
           @error="imgError = true"
         />
         <div v-else class="user-card__placeholder" aria-hidden="true">
-          <IconUser :size="44" :stroke-width="1.5" />
+          <IconUser :size="56" :stroke-width="1.4" />
         </div>
 
         <span class="user-card__lock-bar" aria-hidden="true">
           <span class="user-card__lock-pill">
-            <IconLock :size="14" :stroke-width="2" />
-            <span>本人確認で鮮明に</span>
+            <IconLock :size="15" :stroke-width="2" />
+            <span>本人確認で鮮明に表示</span>
           </span>
         </span>
       </button>
@@ -129,11 +138,11 @@ function onUnlockPhoto() {
           @error="imgError = true"
         />
         <div v-else class="user-card__placeholder" aria-hidden="true">
-          <IconUser :size="44" :stroke-width="1.5" />
+          <IconUser :size="56" :stroke-width="1.4" />
         </div>
       </router-link>
 
-      <!-- 写真上バッジ：最大2個（左上 LCIQ ピル / 右上 本人確認アイコン） -->
+      <!-- 写真上バッジ：最大2個（左上 LCIQ/相性ピル / 右上 本人確認済みバッジ） -->
       <span v-if="lciqBadgeText" class="user-card__lciq tabular-nums">
         <span class="user-card__lciq-dot" aria-hidden="true" />
         {{ lciqBadgeText }}
@@ -146,18 +155,26 @@ function onUnlockPhoto() {
         aria-label="本人確認済み"
       >
         <IconRosetteDiscountCheckFilled :size="16" aria-hidden="true" />
+        <span class="user-card__verified-text">本人確認済</span>
       </span>
     </div>
 
-    <!-- テキストエリア（厳格に最大3行：1行目 名前・年齢/地域、2行目 一言/属性、3行目 控えめアクション） -->
+    <!-- テキスト＆アクション（1行目：名前・年齢/地域、2行目：人柄が伝わる一言PR、3行目：主アクション） -->
     <div class="user-card__body">
       <router-link :to="href" class="user-card__info" @click="onCardOpen">
         <div class="user-card__row-primary">
-          <span class="user-card__name">{{ name }}</span>
-          <span v-if="metaLine" class="user-card__meta tabular-nums">{{ metaLine }}</span>
+          <h3 class="user-card__name">{{ name }}</h3>
+          <span v-if="metaLine" class="user-card__meta tabular-nums">
+            <IconMapPin v-if="area" :size="14" :stroke-width="1.75" class="user-card__meta-icon" aria-hidden="true" />
+            <span>{{ metaLine }}</span>
+          </span>
         </div>
-        <p class="user-card__tagline" :class="{ 'is-empty': !subtitle }">
-          {{ subtitle || 'プロフィールを見る' }}
+
+        <p v-if="subtitle" class="user-card__tagline">
+          {{ subtitle }}
+        </p>
+        <p v-else class="user-card__tagline is-empty">
+          プロフィールを見る
         </p>
       </router-link>
 
@@ -168,8 +185,8 @@ function onUnlockPhoto() {
           class="user-card__btn user-card__btn--message"
           @click="emit('message', props.user.id)"
         >
-          <IconMessageCircle :size="16" :stroke-width="1.75" aria-hidden="true" />
-          <span>メッセージ</span>
+          <IconMessageCircle :size="18" :stroke-width="1.75" aria-hidden="true" />
+          <span>メッセージを送る</span>
         </button>
 
         <button
@@ -178,7 +195,7 @@ function onUnlockPhoto() {
           class="user-card__btn user-card__btn--liked"
           disabled
         >
-          <IconCheck :size="16" :stroke-width="2" aria-hidden="true" />
+          <IconCheck :size="18" :stroke-width="2" aria-hidden="true" />
           <span>いいね済み</span>
         </button>
 
@@ -189,9 +206,9 @@ function onUnlockPhoto() {
           :disabled="props.liking"
           @click="emit('like', props.user.id)"
         >
-          <IconLoader2 v-if="props.liking" :size="16" :stroke-width="2" class="user-card__spin" aria-hidden="true" />
-          <IconHeart v-else :size="16" :stroke-width="1.75" aria-hidden="true" />
-          <span>いいね</span>
+          <IconLoader2 v-if="props.liking" :size="18" :stroke-width="2" class="user-card__spin" aria-hidden="true" />
+          <IconHeart v-else :size="18" :stroke-width="1.75" aria-hidden="true" />
+          <span>いいね！</span>
         </button>
       </div>
     </div>
@@ -200,6 +217,7 @@ function onUnlockPhoto() {
 
 <style scoped>
 .user-card {
+  container-type: inline-size;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -210,7 +228,7 @@ function onUnlockPhoto() {
   min-width: 0;
 }
 
-/* ── 写真（4:5固定） ── */
+/* ── 写真（4:5 全幅大判ビジュアル） ── */
 .user-card__media {
   position: relative;
   width: 100%;
@@ -249,11 +267,11 @@ function onUnlockPhoto() {
   justify-content: center;
 }
 
-/* ブラー下端グラデ＋ロックピル（全面暗幕にしない） */
+/* ブラー下端グラデ＋ロックピル（全面暗幕にせず上品に） */
 .user-card__lock-bar {
   position: absolute;
   inset: auto 0 0 0;
-  padding: var(--space-5) var(--space-2) var(--space-2);
+  padding: var(--space-8) var(--space-4) var(--space-4);
   background: linear-gradient(to top, var(--bg-overlay) 0%, transparent 100%);
   display: flex;
   justify-content: center;
@@ -263,35 +281,36 @@ function onUnlockPhoto() {
 .user-card__lock-pill {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
   white-space: nowrap;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--shadow-floating);
 }
 
-/* バッジ1：LCIQコンパクトピル */
+/* バッジ1：LCIQ / 相性ピル */
 .user-card__lciq {
   position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
+  top: var(--space-3);
+  left: var(--space-3);
   z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
   background: var(--lciq-soft);
   border: 1px solid var(--lciq-border);
   color: var(--lciq-text);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
+  box-shadow: var(--shadow-card);
   pointer-events: none;
   user-select: none;
 }
@@ -304,38 +323,41 @@ function onUnlockPhoto() {
   flex-shrink: 0;
 }
 
-/* バッジ2：本人確認アイコン */
+/* バッジ2：本人確認済みバッジ */
 .user-card__verified {
   position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
+  top: var(--space-3);
+  right: var(--space-3);
   z-index: 1;
-  width: 24px;
-  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--bg-surface);
   color: var(--status-success);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.2;
   box-shadow: var(--shadow-card);
   pointer-events: none;
+  user-select: none;
 }
 
-/* ── テキスト＆アクション（最大3行構成） ── */
+/* ── テキスト＆アクション ── */
 .user-card__body {
   flex: 1 1 auto;
-  padding: var(--space-3);
+  padding: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
 }
 
 .user-card__info {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
   text-decoration: none;
   color: inherit;
   min-width: 0;
@@ -344,46 +366,54 @@ function onUnlockPhoto() {
 .user-card__row-primary {
   display: flex;
   align-items: baseline;
-  gap: var(--space-1);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
 
 .user-card__name {
-  font-size: var(--text-md);
+  margin: 0;
+  font-size: var(--text-lg);
   font-weight: 700;
   line-height: 1.35;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  flex: 0 1 auto;
-  min-width: 0;
+  max-width: 100%;
 }
 
 .user-card__meta {
-  font-size: var(--text-sm);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-md);
   font-weight: 500;
   line-height: 1.35;
   color: var(--text-secondary);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex: 1 1 auto;
-  min-width: 0;
+}
+
+.user-card__meta-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 .user-card__tagline {
   margin: 0;
-  font-size: var(--text-sm);
-  line-height: 1.4;
+  font-size: var(--text-md);
+  line-height: 1.55;
   color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .user-card__tagline.is-empty {
   color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 
 .user-card__action {
@@ -393,16 +423,16 @@ function onUnlockPhoto() {
 
 .user-card__btn {
   width: 100%;
-  min-height: var(--tap-min);
-  padding: var(--space-2) var(--space-3);
+  min-height: var(--cta-h);
+  padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-pill);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
+  gap: var(--space-2);
   user-select: none;
   transition: background-color var(--dur-fast) var(--ease-standard),
               color var(--dur-fast) var(--ease-standard),
@@ -414,13 +444,12 @@ function onUnlockPhoto() {
 }
 
 .user-card__btn--like {
-  background: var(--brand-accent-soft);
-  color: var(--brand-accent-text);
+  background: var(--brand-accent-strong);
+  color: var(--text-inverse);
 }
 
 .user-card__btn--like:hover:not(:disabled) {
-  background: var(--brand-accent-strong);
-  color: var(--text-inverse);
+  background: var(--brand-accent-hover);
 }
 
 .user-card__btn--liked {
@@ -444,6 +473,87 @@ function onUnlockPhoto() {
 @keyframes user-card-rotate {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* ── コンパクト自動順応（variant="compact" または MyPage 2カラム等の狭幅グリッド） ── */
+.user-card--compact .user-card__body {
+  padding: var(--space-3);
+  gap: var(--space-2);
+}
+
+.user-card--compact .user-card__name {
+  font-size: var(--text-md);
+}
+
+.user-card--compact .user-card__meta,
+.user-card--compact .user-card__tagline {
+  font-size: var(--text-sm);
+}
+
+.user-card--compact .user-card__tagline {
+  -webkit-line-clamp: 1;
+}
+
+.user-card--compact .user-card__btn {
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.user-card--compact .user-card__verified-text {
+  display: none;
+}
+
+@container (max-width: 240px) {
+  .user-card__lciq {
+    top: var(--space-2);
+    left: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-xs);
+  }
+
+  .user-card__verified {
+    top: var(--space-2);
+    right: var(--space-2);
+    padding: var(--space-1);
+  }
+
+  .user-card__verified-text {
+    display: none;
+  }
+
+  .user-card__lock-bar {
+    padding: var(--space-5) var(--space-2) var(--space-2);
+  }
+
+  .user-card__lock-pill {
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-xs);
+  }
+
+  .user-card__body {
+    padding: var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .user-card__name {
+    font-size: var(--text-md);
+  }
+
+  .user-card__meta,
+  .user-card__tagline {
+    font-size: var(--text-sm);
+  }
+
+  .user-card__tagline {
+    -webkit-line-clamp: 1;
+  }
+
+  .user-card__btn {
+    min-height: var(--tap-min);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-sm);
   }
 }
 

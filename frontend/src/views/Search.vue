@@ -4,12 +4,22 @@ import { useRouter } from 'vue-router'
 import {
   IconAdjustmentsHorizontal,
   IconLoader2,
+  IconLock,
   IconMapPin,
+  IconRosetteDiscountCheckFilled,
   IconSearch,
   IconShieldCheck,
+  IconSparkles,
+  IconUser,
   IconX,
 } from '@tabler/icons-vue'
-import { fetchLikesSent, fetchMatches, fetchProfiles, likeUser } from '@/api'
+import {
+  fetchLikesSent,
+  fetchMatches,
+  fetchProfiles,
+  fetchRecommendations,
+  likeUser,
+} from '@/api'
 import BottomSheet from '@/components/BottomSheet.vue'
 import ConfirmSheet from '@/components/ConfirmSheet.vue'
 import StateFeedback from '@/components/StateFeedback.vue'
@@ -17,7 +27,8 @@ import UnlockSheet from '@/components/UnlockSheet.vue'
 import UserCard from '@/components/UserCard.vue'
 import { usePagedList } from '@/composables/usePagedList'
 import { useUser } from '@/stores/useUser'
-import { useUnlockState } from '@/utils/unlockStage'
+import { pickUser } from '@/utils/pickAvatar'
+import { shouldBlurProfilePhoto, useUnlockState } from '@/utils/unlockStage'
 
 const router = useRouter()
 const userStore = useUser()
@@ -93,6 +104,52 @@ function showNotice(title, message = '', tone = 'primary') {
 function openUnlockSheet(feature = 'photo') {
   unlockFeature.value = feature
   unlockSheetOpen.value = true
+}
+
+/* ── あなたへのおすすめ（最上部スナップ横スクロール） ── */
+const recos = ref([])
+const recoLoading = ref(true)
+const recoImgFailed = ref(new Set())
+
+async function loadRecommendations() {
+  recoLoading.value = true
+  try {
+    const items = await fetchRecommendations()
+    recos.value = Array.isArray(items) ? items.slice(0, 12) : []
+  } catch {
+    recos.value = []
+  } finally {
+    recoLoading.value = false
+  }
+}
+
+function recoCompatLabel(item) {
+  const val = item?.compat_percent ?? item?.compat_score ?? null
+  if (val !== null && val !== undefined) return `相性 ${val}%`
+  if (item?.lciq_score != null) return `LCIQ ${item.lciq_score}`
+  return ''
+}
+
+function recoFirstReason(item) {
+  const list = Array.isArray(item?.compat_reasons) ? item.compat_reasons : []
+  if (!list.length) return ''
+  const first = list[0]
+  if (typeof first === 'string') return first
+  return first?.label || first?.detail || ''
+}
+
+function recoMetaLine(item) {
+  const ageStr = item?.age != null && item?.age !== '' ? `${item.age}歳` : ''
+  const areaStr = item?.main_area || ''
+  return [ageStr, areaStr].filter(Boolean).join('・')
+}
+
+function markRecoImgFailed(id) {
+  recoImgFailed.value = new Set([...recoImgFailed.value, id])
+}
+
+function isRecoBlurred(item) {
+  return shouldBlurProfilePhoto(item, userStore.me)
 }
 
 /* ── 距離・年齢・LCIQ 操作 ── */
@@ -183,6 +240,10 @@ const activeChips = computed(() => {
   return arr
 })
 
+const showRecommendations = computed(
+  () => activeChips.value.length === 0 && (recoLoading.value || recos.value.length > 0),
+)
+
 function buildParams() {
   const p = {}
   if (f.radius && f.lat && f.lon) {
@@ -202,7 +263,7 @@ function buildParams() {
   return p
 }
 
-/* ── ページネーション（usePagedList） ── */
+/* ── ページネーション（usePagedList + 初回0人フラッシュ防止） ── */
 const paged = usePagedList(
   (pageNum, params) => fetchProfiles(params, pageNum),
   {
@@ -358,6 +419,7 @@ const showUnlockCard = computed(
 
 onMounted(async () => {
   await Promise.all([
+    loadRecommendations(),
     search(),
     buildMatchedSet().catch(() => {}),
     buildLikedSet(),
@@ -444,14 +506,148 @@ onMounted(async () => {
       </button>
     </div>
 
-    <!-- 状態フィードバック（Loadingスケルトン / Error+リトライ / Empty） -->
-    <StateFeedback
+    <!-- 最上部：あなたへのおすすめ（フィルタ未適用時のみ表示・大きめスナップ横スクロール） -->
+    <section
+      v-if="showRecommendations"
+      class="search-reco"
+      aria-labelledby="search-reco-heading"
+    >
+      <div class="search-section-head">
+        <div class="search-section-head__lead">
+          <IconSparkles :size="18" :stroke-width="1.75" class="search-reco__sparkle" aria-hidden="true" />
+          <h2 id="search-reco-heading" class="search-section-head__title">あなたへのおすすめ</h2>
+        </div>
+        <span v-if="!recoLoading && recos.length" class="search-section-head__badge tabular-nums">
+          相性順・{{ recos.length }}人
+        </span>
+      </div>
+
+      <!-- おすすめスケルトン -->
+      <div
+        v-if="recoLoading"
+        class="search-reco-track no-scrollbar"
+        role="status"
+        aria-live="polite"
+        aria-label="おすすめのお相手を読み込んでいます"
+      >
+        <div v-for="n in 2" :key="n" class="search-reco-card search-reco-card--skeleton" aria-hidden="true">
+          <div class="search-shimmer search-reco-card__media" />
+          <div class="search-reco-card__body">
+            <div class="search-shimmer search-skeleton-line search-skeleton-line--title" />
+            <div class="search-shimmer search-skeleton-line search-skeleton-line--sub" />
+          </div>
+        </div>
+      </div>
+
+      <!-- おすすめ横スクロールカード -->
+      <div v-else class="search-reco-track no-scrollbar">
+        <article
+          v-for="item in recos"
+          :key="item.id"
+          class="search-reco-card"
+        >
+          <div
+            class="search-reco-card__media"
+            :class="{ 'photo-blurred-wrap': isRecoBlurred(item) }"
+          >
+            <button
+              v-if="isRecoBlurred(item)"
+              type="button"
+              class="search-reco-card__media-btn"
+              :aria-label="`${item.nickname || '会員'}さんの写真を鮮明に表示する条件を見る`"
+              @click="openUnlockSheet('photo')"
+            >
+              <img
+                v-if="pickUser(item) && !recoImgFailed.has(item.id)"
+                :src="pickUser(item)"
+                :alt="`${item.nickname || '会員'}さんのプロフィール写真`"
+                class="search-reco-card__img photo-blurred-img"
+                loading="lazy"
+                @error="markRecoImgFailed(item.id)"
+              />
+              <div v-else class="search-reco-card__placeholder" aria-hidden="true">
+                <IconUser :size="48" :stroke-width="1.4" />
+              </div>
+              <span class="search-reco-card__lock-bar" aria-hidden="true">
+                <span class="search-reco-card__lock-pill">
+                  <IconLock :size="14" :stroke-width="2" />
+                  <span>本人確認で鮮明に</span>
+                </span>
+              </span>
+            </button>
+
+            <router-link
+              v-else
+              :to="`/users/${item.id}`"
+              class="search-reco-card__media-link"
+              :aria-label="`${item.nickname || '会員'}さんのプロフィールを見る`"
+            >
+              <img
+                v-if="pickUser(item) && !recoImgFailed.has(item.id)"
+                :src="pickUser(item)"
+                :alt="`${item.nickname || '会員'}さんのプロフィール写真`"
+                class="search-reco-card__img"
+                loading="lazy"
+                @error="markRecoImgFailed(item.id)"
+              />
+              <div v-else class="search-reco-card__placeholder" aria-hidden="true">
+                <IconUser :size="48" :stroke-width="1.4" />
+              </div>
+            </router-link>
+
+            <span v-if="recoCompatLabel(item)" class="search-reco-card__compat tabular-nums">
+              <span class="search-reco-card__compat-dot" aria-hidden="true" />
+              {{ recoCompatLabel(item) }}
+            </span>
+
+            <span
+              v-if="item.verification_badge"
+              class="search-reco-card__verified"
+              title="本人確認済み"
+              aria-label="本人確認済み"
+            >
+              <IconRosetteDiscountCheckFilled :size="16" aria-hidden="true" />
+            </span>
+          </div>
+
+          <router-link :to="`/users/${item.id}`" class="search-reco-card__body">
+            <div class="search-reco-card__heading">
+              <span class="search-reco-card__name">{{ item.nickname || item.username || '会員' }}</span>
+              <span v-if="recoMetaLine(item)" class="search-reco-card__meta tabular-nums">
+                {{ recoMetaLine(item) }}
+              </span>
+            </div>
+            <p class="search-reco-card__reason">
+              <IconSparkles v-if="recoFirstReason(item)" :size="14" :stroke-width="1.75" class="search-reco-card__reason-icon" aria-hidden="true" />
+              <span>{{ recoFirstReason(item) || (item.bio || 'プロフィールを見る') }}</span>
+            </p>
+          </router-link>
+        </article>
+      </div>
+    </section>
+
+    <!-- メイン一覧見出し（おすすめ表示時のみ区切り見出しを表示） -->
+    <div v-if="showRecommendations && viewFeedbackState !== 'empty'" class="search-section-head">
+      <h2 class="search-section-head__title">お相手一覧</h2>
+    </div>
+
+    <!-- 1カラム大判スケルトン（Loading） -->
+    <div
       v-if="viewFeedbackState === 'loading'"
-      state="loading"
-      variant="skeleton-cards"
-      :skeleton-count="6"
-      title="お相手を探しています…"
-    />
+      class="search-feed"
+      role="status"
+      aria-live="polite"
+      aria-label="お相手を探しています…"
+    >
+      <div v-for="n in 2" :key="n" class="search-skeleton-card" aria-hidden="true">
+        <div class="search-shimmer search-skeleton-card__media" />
+        <div class="search-skeleton-card__body">
+          <div class="search-shimmer search-skeleton-line search-skeleton-line--title" />
+          <div class="search-shimmer search-skeleton-line search-skeleton-line--sub" />
+          <div class="search-shimmer search-skeleton-cta" />
+        </div>
+      </div>
+    </div>
 
     <StateFeedback
       v-else-if="viewFeedbackState === 'error'"
@@ -471,13 +667,14 @@ onMounted(async () => {
       @action="sheetOpen = true"
     />
 
-    <!-- 2カラムユーザーカード一覧 -->
+    <!-- 1カラム大判縦フィード -->
     <template v-else>
-      <div class="search-grid">
+      <div class="search-feed">
         <UserCard
           v-for="profile in paged.items.value"
           :key="profile.id"
           :user="profile"
+          variant="feed"
           :matched="matchedSet.has(profile.id)"
           :liked="likedSet.has(profile.id)"
           :liking="likingSet.has(profile.id)"
@@ -670,7 +867,7 @@ onMounted(async () => {
     <!-- 段階的機能解放シート -->
     <UnlockSheet v-model="unlockSheetOpen" :feature="unlockFeature" />
 
-    <!-- 通知シート（alert() 置換） -->
+    <!-- 通知シート -->
     <ConfirmSheet
       v-model="noticeSheet.open"
       mode="alert"
