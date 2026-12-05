@@ -9,7 +9,7 @@ import {
   IconLoader2,
   IconSparkles,
 } from '@tabler/icons-vue'
-import { lightRegister } from '@/api'
+import { extractApiError, lightRegister } from '@/api'
 import { privacyUrl, termsUrl } from '@/legalLinks'
 import { useAuth } from '@/stores/useAuth'
 import { useUser } from '@/stores/useUser'
@@ -80,7 +80,7 @@ const canSubmit = computed(() =>
 )
 
 async function submit() {
-  if (!canSubmit.value) return
+  if (!canSubmit.value || sending.value) return
   sending.value = true
   err.value = ''
   fieldErr.value = {}
@@ -98,14 +98,9 @@ async function submit() {
     }
     await router.replace('/search')
   } catch (e) {
-    const data = e?.response?.data || {}
-    fieldErr.value = data
-    const nonField = Array.isArray(data?.non_field_errors)
-      ? data.non_field_errors[0]
-      : data?.non_field_errors
-    err.value = data?.detail
-      || nonField
-      || '登録に失敗しました。入力内容をご確認ください。'
+    const data = e?.response?.data
+    fieldErr.value = (data && typeof data === 'object' && !Array.isArray(data)) ? data : {}
+    err.value = extractApiError(e, '登録に失敗しました。入力内容をご確認ください。')
   } finally {
     sending.value = false
   }
@@ -274,7 +269,7 @@ async function submit() {
           </span>
         </label>
 
-        <button class="auth-submit" type="submit" :disabled="!canSubmit">
+        <button class="auth-submit" type="submit" :disabled="!canSubmit" :aria-busy="sending">
           <IconLoader2 v-if="sending" :size="18" :stroke-width="2" class="auth-spin" aria-hidden="true" />
           <span>{{ sending ? '登録しています…' : '登録してすぐお相手を見る' }}</span>
         </button>

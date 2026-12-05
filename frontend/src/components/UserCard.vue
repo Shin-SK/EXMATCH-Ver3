@@ -5,9 +5,9 @@ import {
   IconHeart,
   IconLoader2,
   IconLock,
-  IconMapPin,
   IconMessageCircle,
   IconRosetteDiscountCheckFilled,
+  IconSparkles,
   IconUser,
 } from '@tabler/icons-vue'
 import { pickUser } from '@/utils/pickAvatar'
@@ -27,8 +27,9 @@ const props = defineProps({
   variant: {
     type: String,
     default: 'feed',
-    validator: (v) => ['feed', 'compact'].includes(v),
+    validator: (v) => ['feed', 'reco', 'compact'].includes(v),
   },
+  showAction: { type: Boolean, default: null },
 })
 
 const emit = defineEmits(['like', 'message', 'open', 'unlock'])
@@ -46,7 +47,17 @@ const age = computed(() => (props.user?.age != null && props.user?.age !== '' ? 
 const area = computed(() => props.user?.main_area || '')
 const metaLine = computed(() => [age.value, area.value].filter(Boolean).join('・'))
 const bio = computed(() => (props.user?.bio || '').trim())
+
+const firstCompatReason = computed(() => {
+  const list = Array.isArray(props.user?.compat_reasons) ? props.user.compat_reasons : []
+  if (!list.length) return ''
+  const first = list[0]
+  if (typeof first === 'string') return first.trim()
+  return (first?.label || first?.detail || '').trim()
+})
+
 const subtitle = computed(() => {
+  if (firstCompatReason.value) return firstCompatReason.value
   if (bio.value) return bio.value
   if (props.pfvs?.length) {
     return props.pfvs
@@ -57,6 +68,8 @@ const subtitle = computed(() => {
   }
   return ''
 })
+
+const hasCompatReason = computed(() => Boolean(firstCompatReason.value))
 
 const compatPercent = computed(() => props.user?.compat_percent ?? props.user?.compat_score ?? null)
 const lciqScore = computed(() => props.user?.lciq_score ?? null)
@@ -77,6 +90,11 @@ const isBlurred = computed(() => {
   return shouldBlurProfilePhoto(props.user, props.viewerMe ?? userStore.me)
 })
 
+const shouldShowAction = computed(() => {
+  if (typeof props.showAction === 'boolean') return props.showAction
+  return props.variant !== 'reco'
+})
+
 const href = computed(() => props.linkTo || `/users/${props.user?.id}`)
 
 function onCardOpen() {
@@ -93,7 +111,7 @@ function onUnlockPhoto() {
     class="user-card"
     :class="`user-card--${props.variant}`"
   >
-    <!-- 写真エリア（4:5 大判ビジュアル、最大2バッジ、未確認時はブラー＋下端ロックピル） -->
+    <!-- 写真エリア（おすすめカードと完全統一の 4:5 箱造形） -->
     <div class="user-card__media" :class="{ 'photo-blurred-wrap': isBlurred }">
       <button
         v-if="isBlurred"
@@ -111,13 +129,13 @@ function onUnlockPhoto() {
           @error="imgError = true"
         />
         <div v-else class="user-card__placeholder" aria-hidden="true">
-          <IconUser :size="56" :stroke-width="1.4" />
+          <IconUser :size="48" :stroke-width="1.4" />
         </div>
 
         <span class="user-card__lock-bar" aria-hidden="true">
           <span class="user-card__lock-pill">
-            <IconLock :size="15" :stroke-width="2" />
-            <span>本人確認で鮮明に表示</span>
+            <IconLock :size="14" :stroke-width="2" />
+            <span>本人確認で鮮明に</span>
           </span>
         </span>
       </button>
@@ -138,11 +156,11 @@ function onUnlockPhoto() {
           @error="imgError = true"
         />
         <div v-else class="user-card__placeholder" aria-hidden="true">
-          <IconUser :size="56" :stroke-width="1.4" />
+          <IconUser :size="48" :stroke-width="1.4" />
         </div>
       </router-link>
 
-      <!-- 写真上バッジ：最大2個（左上 LCIQ/相性ピル / 右上 本人確認済みバッジ） -->
+      <!-- 写真上バッジ：最大2個（左上 LCIQ/相性ピル / 右上 本人確認サークルアイコン） -->
       <span v-if="lciqBadgeText" class="user-card__lciq tabular-nums">
         <span class="user-card__lciq-dot" aria-hidden="true" />
         {{ lciqBadgeText }}
@@ -155,48 +173,50 @@ function onUnlockPhoto() {
         aria-label="本人確認済み"
       >
         <IconRosetteDiscountCheckFilled :size="16" aria-hidden="true" />
-        <span class="user-card__verified-text">本人確認済</span>
       </span>
     </div>
 
-    <!-- テキスト＆アクション（1行目：名前・年齢/地域、2行目：人柄が伝わる一言PR、3行目：主アクション） -->
-    <div class="user-card__body">
+    <!-- 下部ボックス（おすすめカードと同一の静かな余白＆タイポグラフィ＋上品なインラインアクション） -->
+    <div class="user-card__footer" :class="{ 'has-action': shouldShowAction }">
       <router-link :to="href" class="user-card__info" @click="onCardOpen">
-        <div class="user-card__row-primary">
-          <h3 class="user-card__name">{{ name }}</h3>
-          <span v-if="metaLine" class="user-card__meta tabular-nums">
-            <IconMapPin v-if="area" :size="14" :stroke-width="1.75" class="user-card__meta-icon" aria-hidden="true" />
-            <span>{{ metaLine }}</span>
-          </span>
+        <div class="user-card__heading">
+          <span class="user-card__name">{{ name }}</span>
+          <span v-if="metaLine" class="user-card__meta tabular-nums">{{ metaLine }}</span>
         </div>
 
-        <p v-if="subtitle" class="user-card__tagline">
-          {{ subtitle }}
-        </p>
-        <p v-else class="user-card__tagline is-empty">
-          プロフィールを見る
+        <p class="user-card__tagline" :class="{ 'is-empty': !subtitle }">
+          <IconSparkles
+            v-if="hasCompatReason"
+            :size="14"
+            :stroke-width="1.75"
+            class="user-card__reason-icon"
+            aria-hidden="true"
+          />
+          <span>{{ subtitle || 'プロフィールを見る' }}</span>
         </p>
       </router-link>
 
-      <div class="user-card__action">
+      <div v-if="shouldShowAction" class="user-card__action">
         <button
           v-if="props.matched"
           type="button"
           class="user-card__btn user-card__btn--message"
+          aria-label="メッセージを送る"
           @click="emit('message', props.user.id)"
         >
-          <IconMessageCircle :size="18" :stroke-width="1.75" aria-hidden="true" />
-          <span>メッセージを送る</span>
+          <IconMessageCircle :size="16" :stroke-width="1.75" aria-hidden="true" />
+          <span>トーク</span>
         </button>
 
         <button
           v-else-if="props.liked"
           type="button"
           class="user-card__btn user-card__btn--liked"
+          aria-label="いいね済み"
           disabled
         >
-          <IconCheck :size="18" :stroke-width="2" aria-hidden="true" />
-          <span>いいね済み</span>
+          <IconCheck :size="16" :stroke-width="2" aria-hidden="true" />
+          <span>済み</span>
         </button>
 
         <button
@@ -204,11 +224,12 @@ function onUnlockPhoto() {
           type="button"
           class="user-card__btn user-card__btn--like"
           :disabled="props.liking"
+          aria-label="いいねを送る"
           @click="emit('like', props.user.id)"
         >
-          <IconLoader2 v-if="props.liking" :size="18" :stroke-width="2" class="user-card__spin" aria-hidden="true" />
-          <IconHeart v-else :size="18" :stroke-width="1.75" aria-hidden="true" />
-          <span>いいね！</span>
+          <IconLoader2 v-if="props.liking" :size="16" :stroke-width="2" class="user-card__spin" aria-hidden="true" />
+          <IconHeart v-else :size="16" :stroke-width="1.75" aria-hidden="true" />
+          <span>いいね</span>
         </button>
       </div>
     </div>
@@ -226,9 +247,21 @@ function onUnlockPhoto() {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  transition: transform var(--dur-fast) var(--ease-standard),
+              box-shadow var(--dur-fast) var(--ease-standard);
 }
 
-/* ── 写真（4:5 全幅大判ビジュアル） ── */
+.user-card:active {
+  transform: scale(0.992);
+}
+
+@media (hover: hover) {
+  .user-card:hover {
+    box-shadow: var(--shadow-floating);
+  }
+}
+
+/* ── 写真エリア（4:5 統一造形） ── */
 .user-card__media {
   position: relative;
   width: 100%;
@@ -267,11 +300,11 @@ function onUnlockPhoto() {
   justify-content: center;
 }
 
-/* ブラー下端グラデ＋ロックピル（全面暗幕にせず上品に） */
+/* ブラー下端グラデ＋ロックピル */
 .user-card__lock-bar {
   position: absolute;
   inset: auto 0 0 0;
-  padding: var(--space-8) var(--space-4) var(--space-4);
+  padding: var(--space-6) var(--space-3) var(--space-3);
   background: linear-gradient(to top, var(--bg-overlay) 0%, transparent 100%);
   display: flex;
   justify-content: center;
@@ -281,16 +314,16 @@ function onUnlockPhoto() {
 .user-card__lock-pill {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
-  box-shadow: var(--shadow-floating);
+  box-shadow: var(--shadow-card);
 }
 
 /* バッジ1：LCIQ / 相性ピル */
@@ -323,120 +356,128 @@ function onUnlockPhoto() {
   flex-shrink: 0;
 }
 
-/* バッジ2：本人確認済みバッジ */
+/* バッジ2：本人確認サークルアイコン（28×28px 静かな造形） */
 .user-card__verified {
   position: absolute;
   top: var(--space-3);
   right: var(--space-3);
   z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-pill);
   background: var(--bg-surface);
   color: var(--status-success);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   box-shadow: var(--shadow-card);
   pointer-events: none;
   user-select: none;
 }
 
-/* ── テキスト＆アクション ── */
-.user-card__body {
+/* ── 下部ボックス（おすすめカードと同一プロポーション） ── */
+.user-card__footer {
   flex: 1 1 auto;
-  padding: var(--space-4);
+  padding: var(--space-3) var(--space-4) var(--space-4);
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-3);
   min-width: 0;
 }
 
 .user-card__info {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-1);
   text-decoration: none;
   color: inherit;
   min-width: 0;
 }
 
-.user-card__row-primary {
+.user-card__heading {
   display: flex;
   align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-2);
   min-width: 0;
 }
 
 .user-card__name {
-  margin: 0;
-  font-size: var(--text-lg);
+  font-size: var(--text-base);
   font-weight: 700;
   line-height: 1.35;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 100%;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .user-card__meta {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1.35;
   color: var(--text-secondary);
   white-space: nowrap;
-}
-
-.user-card__meta-icon {
-  color: var(--text-muted);
-  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .user-card__tagline {
   margin: 0;
-  font-size: var(--text-md);
-  line-height: 1.55;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  line-height: 1.4;
   color: var(--text-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  min-width: 0;
+}
+
+.user-card__tagline span {
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .user-card__tagline.is-empty {
   color: var(--text-muted);
-  font-size: var(--text-sm);
+}
+
+.user-card__reason-icon {
+  color: var(--lciq-text);
+  flex-shrink: 0;
 }
 
 .user-card__action {
-  margin-top: auto;
-  padding-top: var(--space-1);
+  flex-shrink: 0;
 }
 
 .user-card__btn {
-  width: 100%;
-  min-height: var(--cta-h);
-  padding: var(--space-3) var(--space-4);
+  min-height: var(--tap-min);
+  padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
-  font-size: var(--text-md);
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.2;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
   user-select: none;
   transition: background-color var(--dur-fast) var(--ease-standard),
               color var(--dur-fast) var(--ease-standard),
+              transform var(--dur-fast) var(--ease-standard),
               opacity var(--dur-fast) var(--ease-standard);
+}
+
+.user-card__btn:active:not(:disabled) {
+  transform: scale(0.96);
 }
 
 .user-card__btn:disabled {
@@ -444,12 +485,13 @@ function onUnlockPhoto() {
 }
 
 .user-card__btn--like {
-  background: var(--brand-accent-strong);
-  color: var(--text-inverse);
+  background: var(--brand-accent-soft);
+  color: var(--brand-accent-text);
 }
 
 .user-card__btn--like:hover:not(:disabled) {
-  background: var(--brand-accent-hover);
+  background: var(--brand-accent-strong);
+  color: var(--text-inverse);
 }
 
 .user-card__btn--liked {
@@ -476,36 +518,24 @@ function onUnlockPhoto() {
   }
 }
 
-/* ── コンパクト自動順応（variant="compact" または MyPage 2カラム等の狭幅グリッド） ── */
-.user-card--compact .user-card__body {
+/* ── 狭幅コンテナ自動順応（MyPage 2カラム等 & variant="compact"） ── */
+.user-card--compact .user-card__footer {
+  flex-direction: column;
+  align-items: stretch;
   padding: var(--space-3);
   gap: var(--space-2);
+}
+
+.user-card--compact .user-card__action,
+.user-card--compact .user-card__btn {
+  width: 100%;
 }
 
 .user-card--compact .user-card__name {
   font-size: var(--text-md);
 }
 
-.user-card--compact .user-card__meta,
-.user-card--compact .user-card__tagline {
-  font-size: var(--text-sm);
-}
-
-.user-card--compact .user-card__tagline {
-  -webkit-line-clamp: 1;
-}
-
-.user-card--compact .user-card__btn {
-  min-height: var(--tap-min);
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-sm);
-}
-
-.user-card--compact .user-card__verified-text {
-  display: none;
-}
-
-@container (max-width: 240px) {
+@container (max-width: 260px) {
   .user-card__lciq {
     top: var(--space-2);
     left: var(--space-2);
@@ -516,11 +546,8 @@ function onUnlockPhoto() {
   .user-card__verified {
     top: var(--space-2);
     right: var(--space-2);
-    padding: var(--space-1);
-  }
-
-  .user-card__verified-text {
-    display: none;
+    width: 24px;
+    height: 24px;
   }
 
   .user-card__lock-bar {
@@ -529,35 +556,36 @@ function onUnlockPhoto() {
 
   .user-card__lock-pill {
     padding: var(--space-1) var(--space-2);
-    font-size: var(--text-xs);
   }
 
-  .user-card__body {
+  .user-card__footer.has-action {
+    flex-direction: column;
+    align-items: stretch;
     padding: var(--space-3);
     gap: var(--space-2);
+  }
+
+  .user-card__action,
+  .user-card__btn {
+    width: 100%;
   }
 
   .user-card__name {
     font-size: var(--text-md);
   }
-
-  .user-card__meta,
-  .user-card__tagline {
-    font-size: var(--text-sm);
-  }
-
-  .user-card__tagline {
-    -webkit-line-clamp: 1;
-  }
-
-  .user-card__btn {
-    min-height: var(--tap-min);
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--text-sm);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .user-card,
+  .user-card__btn {
+    transition: none;
+  }
+
+  .user-card:active,
+  .user-card__btn:active:not(:disabled) {
+    transform: none;
+  }
+
   .user-card__spin {
     animation: none;
   }

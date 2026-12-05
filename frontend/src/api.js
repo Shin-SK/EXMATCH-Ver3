@@ -4,7 +4,91 @@ import axios from 'axios'
 const BASE = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:8000/api/'
 if (!/\/api\/?$/.test(BASE)) console.warn('[api] VITE_API_BASE は /api/ で終わらせてください:', BASE)
 
-export const api = axios.create({ baseURL: BASE })  // ← withCredentials等は使わない
+export const api = axios.create({
+  baseURL: BASE,
+  timeout: 20000,
+}) // ← withCredentials等は使わない
+
+const KNOWN_EN_ERROR_MAP = [
+  [/unable to log in with provided credentials/i, 'ユーザー名またはパスワードが正しくありません。'],
+  [/request was throttled|too many requests/i, 'アクセスが集中しています。少し時間をおいてからもう一度お試しください。'],
+  [/authentication credentials were not provided|invalid token/i, 'ログイン状態を確認できませんでした。再度ログインしてください。'],
+  [/you do not have permission/i, 'この操作を行う権限がありません。'],
+  [/^not found\.?$/i, '対象のデータが見つかりませんでした。'],
+]
+
+function normalizeServerMessage(raw) {
+  if (typeof raw !== 'string') return ''
+  const text = raw.trim()
+  if (!text) return ''
+  for (const [pattern, localized] of KNOWN_EN_ERROR_MAP) {
+    if (pattern.test(text)) return localized
+  }
+  return text
+}
+
+/**
+ * Axios / DRF エラーからユーザー向けの自然な日本語メッセージを抽出する。
+ * タイムアウト・ネットワーク断・429・5xx・DRF detail / フィールドエラーに対応。
+ */
+export function extractApiError(err, fallback = '通信に失敗しました。時間をおいて再度お試しください。') {
+  if (!err) return fallback
+
+  if (err?.code === 'ECONNABORTED' || /timeout/i.test(String(err?.message || ''))) {
+    return '通信がタイムアウトしました。通信環境をご確認のうえ、もう一度お試しください。'
+  }
+
+  const res = err?.response
+  if (!res) {
+    if (err?.isAxiosError || err?.code === 'ERR_NETWORK' || err?.request) {
+      return 'ネットワークに接続できませんでした。通信環境をご確認のうえ、もう一度お試しください。'
+    }
+    return fallback
+  }
+
+  const status = res.status
+  if (status === 429) {
+    return 'アクセスが集中しています。少し時間をおいてからもう一度お試しください。'
+  }
+  if (status === 503) {
+    return '現在メンテナンス中、または一時的にご利用いただけません。時間をおいてお試しください。'
+  }
+  if (status >= 500) {
+    return 'サーバーで一時的なエラーが発生しました。時間をおいて再度お試しください。'
+  }
+
+  const data = res.data
+  if (typeof data === 'string') {
+    const trimmed = data.trim()
+    if (trimmed && !trimmed.startsWith('<')) {
+      return normalizeServerMessage(trimmed) || fallback
+    }
+    return fallback
+  }
+
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const directCandidates = [
+      data.detail,
+      Array.isArray(data.non_field_errors) ? data.non_field_errors[0] : data.non_field_errors,
+      data.error,
+      data.message,
+    ]
+    for (const candidate of directCandidates) {
+      const msg = normalizeServerMessage(candidate)
+      if (msg) return msg
+    }
+
+    const skipKeys = new Set(['code', 'detail_code', 'status'])
+    for (const [key, val] of Object.entries(data)) {
+      if (skipKeys.has(key)) continue
+      const first = Array.isArray(val) ? val[0] : val
+      const msg = normalizeServerMessage(first)
+      if (msg) return msg
+    }
+  }
+
+  return fallback
+}
 
 
 

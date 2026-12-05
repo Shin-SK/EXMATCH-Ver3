@@ -1,3 +1,4 @@
+import os
 import shutil
 import tempfile
 from io import BytesIO, StringIO
@@ -50,6 +51,9 @@ class LocalMediaTestCase(TestCase):
         )
         storage_override.enable()
         cls.addClassCleanup(storage_override.disable)
+        env_patch = patch.dict(os.environ, {"GOOGLE_MAPS_API_KEY": ""})
+        env_patch.start()
+        cls.addClassCleanup(env_patch.stop)
         super().setUpClass()
 
 
@@ -1249,3 +1253,95 @@ class UnlockLifecycleTestCase(LocalMediaTestCase):
         self.assertNotIn("unlock", detail)
         match_partner = self.api.get("/api/matches/").data["results"][0]["partner"]
         self.assertNotIn("unlock", match_partner)
+
+
+# ====================================================================== #
+# API 堅牢性（不正クエリパラメータ・存在しないID・設定衛生）回帰テスト
+# ====================================================================== #
+class APIRobustnessTestCase(LocalMediaTestCase):
+    def setUp(self):
+        self.viewer = User.objects.create_user(username="robust-viewer")
+        self.api = APIClient()
+        self.api.force_authenticate(user=self.viewer)
+
+    def test_profiles_rejects_invalid_numeric_query_params_without_500(self):
+        bad_queries = [
+            {"age_min": "abc"},
+            {"age_max": "-1"},
+            {"age_min": "9999"},
+            {"lciq_min": "abc"},
+            {"lciq_min": "-5"},
+            {"lciq_max": "1000"},
+            {"radius": "-5", "lat": "35.6", "lon": "139.7"},
+            {"radius": "nan", "lat": "35.6", "lon": "139.7"},
+            {"radius": "inf", "lat": "35.6", "lon": "139.7"},
+            {"radius": "10", "lat": "999", "lon": "139.7"},
+            {"radius": "10", "lat": "35.6", "lon": "-999"},
+            {"radius": "abc", "lat": "35.6", "lon": "139.7"},
+        ]
+        for params in bad_queries:
+            res = self.api.get("/api/profiles/", params)
+            self.assertEqual(res.status_code, 400, f"params={params} -> {res.status_code}")
+            self.assertEqual(res.data.get("code"), "INVALID_PARAM")
+            self.assertIn("detail", res.data)
+
+        for bad_page in ("abc", "9999"):
+            res = self.api.get("/api/profiles/", {"page": bad_page})
+            self.assertEqual(res.status_code, 404)
+
+    def test_profiles_lciq_filter_works(self):
+        low = User.objects.create_user(username="lciq-low")
+        low.userprofile.lciq_score = 70
+        low.userprofile.save(update_fields=["lciq_score"])
+
+        high = User.objects.create_user(username="lciq-high")
+        high.userprofile.lciq_score = 115
+        high.userprofile.save(update_fields=["lciq_score"])
+
+        res = self.api.get("/api/profiles/", {"lciq_min": "100", "lciq_max": "130"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([r["id"] for r in res.data["results"]], [high.pk])
+
+    def test_matches_and_likes_sent_reject_invalid_id_filters_without_500(self):
+        for url, key in (("/api/matches/", "partner_id"), ("/api/likes/sent/", "to_user_id")):
+            for bad in ("abc", "0", "-3"):
+                res = self.api.get(url, {key: bad})
+                self.assertEqual(res.status_code, 400, f"{url}?{key}={bad}")
+                self.assertEqual(res.data.get("code"), "INVALID_PARAM")
+
+    def test_nonexistent_user_endpoints_return_404_not_500(self):
+        ghost = 999999
+        self.assertEqual(self.api.get(f"/api/profiles/{ghost}/").status_code, 404)
+        self.assertEqual(self.api.get(f"/api/chats/{ghost}/messages/").status_code, 404)
+        self.assertEqual(
+            self.api.post(f"/api/chats/{ghost}/messages/", {"text": "hi"}, format="json").status_code,
+            404,
+        )
+        self.assertEqual(self.api.post("/api/like/", {"user_id": ghost}, format="json").status_code, 404)
+        self.assertEqual(self.api.post(f"/api/block/{ghost}/toggle/").status_code, 404)
+        self.assertEqual(self.api.post(f"/api/footprints/{ghost}/touch/").status_code, 404)
+
+    def test_reports_sent_query_count_is_constant(self):
+        def add_reports(count, start):
+            for i in range(start, start + count):
+                target = User.objects.create_user(username=f"rep-target-{i}")
+                ProfilePhoto.objects.create(user=target, image=f"profiles/r{i}.jpg", order=0)
+                Report.objects.create(reporter=self.viewer, reported=target, reason="spam")
+
+        add_reports(2, 1)
+        self.api.get("/api/reports/sent/")  # warm-up
+        with CaptureQueriesContext(connection) as small:
+            self.assertEqual(self.api.get("/api/reports/sent/").status_code, 200)
+
+        add_reports(6, 3)
+        with CaptureQueriesContext(connection) as large:
+            res = self.api.get("/api/reports/sent/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["count"], 8)
+        self.assertEqual(len(small.captured_queries), len(large.captured_queries))
+
+    def test_settings_security_hygiene(self):
+        from django.conf import settings as django_settings
+        self.assertFalse(django_settings.ACCOUNT_LOGOUT_ON_GET)
+        self.assertIn("default", django_settings.STORAGES)
+        self.assertIn("staticfiles", django_settings.STORAGES)

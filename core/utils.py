@@ -1,16 +1,26 @@
 # core/utils.py
-import math, requests
+import logging
+import math
 import os
-from django.db import transaction
-from django.db.models import Q, Prefetch
-from core.models import Match, ProfileFieldValue, ProfileField
 import re
 import unicodedata
-from django.conf import settings
-from django.contrib.auth import get_user_model 
 
-from django.db.models import Q, Count, Case, When, Value, IntegerField
-from .models import Block, UserProfile, VerificationSubmission
+import requests
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.db.models import Case, Count, IntegerField, Prefetch, Q, Value, When
+
+from .models import (
+    Block,
+    Match,
+    ProfileField,
+    ProfileFieldValue,
+    UserProfile,
+    VerificationSubmission,
+)
+
+logger = logging.getLogger(__name__)
 
 
 def get_matched_users(user):
@@ -46,8 +56,11 @@ def geocode_address(address):
         if data.get("status") == "OK" and data.get("results"):
             location = data["results"][0]["geometry"]["location"]
             return location["lat"], location["lng"]
-    except (requests.RequestException, KeyError, ValueError):
-        pass
+    except requests.HTTPError as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", "unknown")
+        logger.warning("geocode_address failed (HTTP %s)", status)
+    except (requests.RequestException, KeyError, ValueError) as exc:
+        logger.warning("geocode_address failed (%s)", exc.__class__.__name__)
     return None, None
 
 

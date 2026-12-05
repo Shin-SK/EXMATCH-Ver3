@@ -7,7 +7,7 @@ import {
   IconCircleCheck,
   IconLoader2,
 } from '@tabler/icons-vue'
-import { sendContact } from '@/api'
+import { extractApiError, sendContact } from '@/api'
 
 const route = useRoute()
 
@@ -35,7 +35,7 @@ const canSubmit = computed(() =>
 )
 
 async function submit() {
-  if (!canSubmit.value) return
+  if (!canSubmit.value || sending.value) return
   sending.value = true
   err.value = ''
   successMessage.value = ''
@@ -45,8 +45,8 @@ async function submit() {
       ? 'お問い合わせを受け付けました。ご入力のメールアドレスに控えをお送りしました。'
       : 'お問い合わせを受け付けました。'
     form.value.message = ''
-  } catch {
-    err.value = '送信に失敗しました。時間をおいて再度お試しください。'
+  } catch (e) {
+    err.value = extractApiError(e, '送信に失敗しました。時間をおいて再度お試しください。')
   } finally {
     sending.value = false
   }
@@ -147,7 +147,7 @@ async function submit() {
           />
         </div>
 
-        <button type="submit" class="contact-submit" :disabled="!canSubmit">
+        <button type="submit" class="contact-submit" :disabled="!canSubmit" :aria-busy="sending">
           <IconLoader2
             v-if="sending"
             :size="18"

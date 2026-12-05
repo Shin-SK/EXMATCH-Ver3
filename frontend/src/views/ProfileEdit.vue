@@ -15,6 +15,7 @@ import {
   IconX,
 } from '@tabler/icons-vue'
 import {
+  extractApiError,
   fetchMe, updateMe,
   fetchProfileFields, fetchMyCustomFields, updateMyCustomFields,
   fetchMyPhotos, uploadPhoto, deletePhoto, reorderPhotos,
@@ -226,8 +227,11 @@ async function loadAll() {
 
     await loadPhotos()
     verifsRaw.value = listify(vs)
-  } catch {
-    loadError.value = 'プロフィールを読み込めませんでした。通信状態を確認して再度お試しください。'
+  } catch (e) {
+    loadError.value = extractApiError(
+      e,
+      'プロフィールを読み込めませんでした。通信状態を確認して再度お試しください。',
+    )
   } finally {
     busy.value = false
     initialLoading.value = false
@@ -268,7 +272,7 @@ function goBack() {
 
 // 保存：固定 + 動的
 async function saveAll() {
-  if (saving.value) return
+  if (saving.value || busy.value) return
   saving.value = true
   busy.value = true
   saveError.value = ''
@@ -294,10 +298,7 @@ async function saveAll() {
 
     router.push({ name: 'mypage' })
   } catch (e) {
-    const detail = e?.response?.data?.detail
-    saveError.value = typeof detail === 'string'
-      ? detail
-      : '保存に失敗しました。入力内容を確認してください。'
+    saveError.value = extractApiError(e, '保存に失敗しました。入力内容を確認してください。')
   } finally {
     saving.value = false
     busy.value = false
@@ -329,6 +330,7 @@ function onPhotoFileSelect(e) {
 }
 
 async function onCropConfirm(croppedFile) {
+  if (busy.value) return
   showCrop.value = false
   cropFile.value = null
   busy.value = true
@@ -339,8 +341,8 @@ async function onCropConfirm(croppedFile) {
   } catch (e) {
     showNotice(
       '画像をアップロードできませんでした',
-      e?.response?.data?.detail || 'JPEG / PNG / WebP（10MB以下）のファイルを選択してください。',
-      'danger'
+      extractApiError(e, 'JPEG / PNG / WebP（10MB以下）のファイルを選択してください。'),
+      'danger',
     )
   } finally {
     busy.value = false
@@ -367,8 +369,8 @@ function requestPhotoDelete(photoId) {
       } catch (e) {
         showNotice(
           '削除できませんでした',
-          e?.response?.data?.detail || '時間をおいて再度お試しください。',
-          'danger'
+          extractApiError(e, '時間をおいて再度お試しください。'),
+          'danger',
         )
       } finally {
         busy.value = false
@@ -433,9 +435,13 @@ function applyReorder(targetIdx) {
   const orderedIds = arr.map((p) => p.id)
   reorderPhotos(orderedIds)
     .then(() => userStore.fetchMe().catch(() => {}))
-    .catch(() => {
+    .catch((e) => {
       photos.value = prev
-      showNotice('並び替えを保存できませんでした', '元の順番に戻しました。再度お試しください。', 'danger')
+      showNotice(
+        '並び替えを保存できませんでした',
+        extractApiError(e, '元の順番に戻しました。再度お試しください。'),
+        'danger',
+      )
     })
 }
 
@@ -500,8 +506,10 @@ async function submitVerifyPreview() {
     userStore.fetchMe().catch(() => {})
     clearVerifyPreview()
   } catch (error) {
-    verificationError.value =
-      error?.response?.data?.detail || '書類を提出できませんでした。時間をおいてお試しください。'
+    verificationError.value = extractApiError(
+      error,
+      '書類を提出できませんでした。時間をおいてお試しください。',
+    )
     clearVerifyPreview()
   } finally {
     busy.value = false
@@ -524,8 +532,10 @@ function requestVerifyDelete(doc, pk) {
         verifsRaw.value = listify(vs)
         userStore.fetchMe().catch(() => {})
       } catch (error) {
-        verificationError.value =
-          error?.response?.data?.detail || '書類を取り下げられませんでした。時間をおいてお試しください。'
+        verificationError.value = extractApiError(
+          error,
+          '書類を取り下げられませんでした。時間をおいてお試しください。',
+        )
       } finally {
         busy.value = false
       }
@@ -546,6 +556,7 @@ function requestVerifyDelete(doc, pk) {
         type="button"
         class="pe-topbar__save"
         :disabled="busy || saving"
+        :aria-busy="saving"
         @click="saveAll"
       >
         {{ saving ? '保存中…' : '保存' }}
@@ -889,6 +900,7 @@ function requestVerifyDelete(doc, pk) {
           type="button"
           class="pe-primary-cta"
           :disabled="busy || saving"
+          :aria-busy="saving"
           @click="saveAll"
         >
           {{ saving ? '保存中…' : '変更を保存する' }}
@@ -942,6 +954,7 @@ function requestVerifyDelete(doc, pk) {
             type="button"
             class="pe-primary-cta"
             :disabled="verifyPreview.submitting"
+            :aria-busy="verifyPreview.submitting"
             @click="submitVerifyPreview"
           >
             {{ verifyPreview.submitting ? '送信中…' : 'この画像で提出する' }}

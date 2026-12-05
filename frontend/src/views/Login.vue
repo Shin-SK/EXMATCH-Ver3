@@ -9,6 +9,7 @@ import {
   IconInfoCircle,
   IconLoader2,
 } from '@tabler/icons-vue'
+import { extractApiError } from '@/api'
 import { useAuth } from '@/stores/useAuth'
 
 const route = useRoute()
@@ -38,7 +39,7 @@ const canSubmit = computed(() =>
 async function submit() {
   touched.value.username = true
   touched.value.password = true
-  if (!canSubmit.value) return
+  if (!canSubmit.value || sending.value) return
   err.value = ''
   sending.value = true
   try {
@@ -50,8 +51,7 @@ async function submit() {
       : '/search'
     await router.push(next)
   } catch (e) {
-    err.value = 'ログインに失敗しました。ユーザー名とパスワードをご確認ください。'
-    console.error(e?.response?.data || e)
+    err.value = extractApiError(e, 'ログインに失敗しました。ユーザー名とパスワードをご確認ください。')
   } finally {
     sending.value = false
   }
@@ -132,7 +132,7 @@ async function submit() {
                 <p v-if="passwordError" class="auth-field-error" role="alert">{{ passwordError }}</p>
               </div>
 
-              <button class="auth-submit" type="submit" :disabled="!canSubmit">
+              <button class="auth-submit" type="submit" :disabled="!canSubmit" :aria-busy="sending">
                 <IconLoader2 v-if="sending" :size="18" :stroke-width="2" class="auth-spin" aria-hidden="true" />
                 <span>{{ sending ? 'ログイン中…' : 'ログイン' }}</span>
               </button>

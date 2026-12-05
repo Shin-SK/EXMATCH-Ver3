@@ -1,6 +1,6 @@
 <!-- src/views/PasswordReset.vue -->
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   IconAlertCircle,
@@ -11,7 +11,7 @@ import {
   IconLoader2,
   IconMailCheck,
 } from '@tabler/icons-vue'
-import { api } from '@/api'
+import { api, extractApiError } from '@/api'
 import { useAuth } from '@/stores/useAuth'
 
 const route = useRoute()
@@ -32,8 +32,14 @@ const pending = ref(false)
 const done = ref(false)
 const error = ref('')
 
+const canSubmit = computed(() => {
+  if (pending.value || done.value) return false
+  if (confirming) return Boolean(password.value && confirmation.value)
+  return Boolean(email.value.trim())
+})
+
 async function submit() {
-  if (pending.value || done.value) return
+  if (!canSubmit.value) return
   error.value = ''
   if (confirming && password.value !== confirmation.value) {
     error.value = '入力したパスワードが一致しません。'
@@ -55,12 +61,15 @@ async function submit() {
     }
     done.value = true
   } catch (failure) {
-    const details = failure.response?.data
+    const details = failure?.response?.data
     error.value = details?.new_password2?.[0]
       || details?.new_password1?.[0]
-      || (confirming
-        ? '再設定できませんでした。リンクの期限と入力を確認してください。'
-        : '送信できませんでした。時間をおいてお試しください。')
+      || extractApiError(
+        failure,
+        confirming
+          ? '再設定できませんでした。リンクの期限と入力を確認してください。'
+          : '送信できませんでした。時間をおいてお試しください。',
+      )
   } finally {
     pending.value = false
   }
@@ -178,7 +187,7 @@ async function submit() {
                 </div>
               </template>
 
-              <button type="submit" class="auth-submit" :disabled="pending">
+              <button type="submit" class="auth-submit" :disabled="!canSubmit" :aria-busy="pending">
                 <IconLoader2 v-if="pending" :size="18" :stroke-width="2" class="auth-spin" aria-hidden="true" />
                 <span>
                   {{

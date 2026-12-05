@@ -2,10 +2,10 @@
 from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
-import environ, os
+import os
 import dj_database_url
 from email.utils import formataddr
-from corsheaders.defaults import default_headers, default_methods
+from corsheaders.defaults import default_headers
 
 
 
@@ -17,9 +17,6 @@ DEBUG = os.getenv("DEBUG", "False").lower() in {"true", "1"}
 
 BACKEND_DOMAIN      = os.getenv("BACKEND_DOMAIN", "localhost:8000")
 FRONTEND_BASE_URL   = os.getenv("FRONTEND_BASE_URL", "http://localhost:5173").rstrip("/")
-
-
-DEFAULT_FILE_STORAGE = "cloudinary_storage.storage.MediaCloudinaryStorage"
 
 CLOUDINARY_STORAGE = {
     "CLOUD_NAME": os.getenv("CLOUDINARY_CLOUD_NAME"),
@@ -120,6 +117,8 @@ if DEBUG:
     INSTALLED_APPS.append("django_browser_reload")
     MIDDLEWARE.append("django_browser_reload.middleware.BrowserReloadMiddleware")
 
+# django-cloudinary-storage 0.3.0 の collectstatic が settings.STATICFILES_STORAGE を
+# 直接参照するため、STORAGES["staticfiles"] と併せて互換維持する。
 STATICFILES_STORAGE = 'whitenoise.storage.CompressedManifestStaticFilesStorage'
 
 ROOT_URLCONF = 'config.urls'
@@ -154,8 +153,6 @@ REST_FRAMEWORK = {
 
 
 AUTH_USER_MODEL = 'accounts.User'
-
-from corsheaders.defaults import default_headers
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
@@ -280,7 +277,7 @@ ACCOUNT_SIGNUP_FIELDS = ["email*", "username*", "password1*", "password2*"]
 
 # --- Sign-Up / 認証設定 -------------------------------
 LOGIN_REDIRECT_URL = "/mypage/"
-ACCOUNT_LOGOUT_ON_GET = True
+ACCOUNT_LOGOUT_ON_GET = False
 
 ACCOUNT_EMAIL_SUBJECT_PREFIX = "" 
 

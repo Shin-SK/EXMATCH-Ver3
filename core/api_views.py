@@ -13,7 +13,7 @@ from django.utils import timezone
 from django.db.models import Count
 from django.contrib.contenttypes.models import ContentType
 from notifications.models import Notification
-from math import cos, radians
+from math import cos, isfinite, radians
 from django.db.models import F, Value, Case, When, IntegerField, Max
 from django.db.models.functions import Abs, Power
 
@@ -54,6 +54,40 @@ from .compat import compat_percent, compat_summary, load_global_rules, score_can
 from .utils import can_view_plus_profile, contains_ng, conversation_is_blocked, lock_members, message_send_denial, register_like, toggle_member_block
 
 User = get_user_model()
+
+
+def _bad_param(detail, code="INVALID_PARAM"):
+    return Response({"detail": detail, "code": code}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _parse_int_param(raw, *, min_value=None, max_value=None):
+    """文字列クエリパラメータを整数に変換。空文字/None は None、不正値は ValueError。"""
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if s == "":
+        return None
+    val = int(s)
+    if (min_value is not None and val < min_value) or (max_value is not None and val > max_value):
+        raise ValueError("out of range")
+    return val
+
+
+def _parse_float_param(raw, *, min_value=None, max_value=None, exclusive_min=False):
+    """文字列クエリパラメータを有限浮動小数点数に変換。空文字/None は None、不正値/NaN/Inf は ValueError。"""
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if s == "":
+        return None
+    val = float(s)
+    if not isfinite(val):
+        raise ValueError("non-finite")
+    if min_value is not None and (val <= min_value if exclusive_min else val < min_value):
+        raise ValueError("below minimum")
+    if max_value is not None and val > max_value:
+        raise ValueError("above maximum")
+    return val
 
 
 def visible_profiles(viewer):
@@ -137,9 +171,9 @@ class ProfilesAPI(_Base):
             qs = qs.filter(gender=gender_param)
 
         if (request.GET.get("has_image") or "").lower() in ("1", "true", "yes"):
-            has_photo_users = ProfilePhoto.objects.values_list('user_id', flat=True).distinct()
             qs = qs.filter(
-                Q(profile_image__isnull=False) | Q(user_id__in=has_photo_users)
+                Q(profile_image__isnull=False) & ~Q(profile_image="")
+                | Exists(ProfilePhoto.objects.filter(user_id=OuterRef("user_id")))
             )
 
         if (request.GET.get("verified") or "").lower() in ("1", "true", "yes"):
@@ -158,6 +192,17 @@ class ProfilesAPI(_Base):
         if area:
             qs = qs.filter(main_area__icontains=area)
 
+        # LCIQ スコア帯フィルタ（0〜999）
+        try:
+            lciq_min = _parse_int_param(request.GET.get("lciq_min"), min_value=0, max_value=999)
+            lciq_max = _parse_int_param(request.GET.get("lciq_max"), min_value=0, max_value=999)
+        except ValueError:
+            return _bad_param("LCIQスコアの指定が不正です")
+        if lciq_min is not None:
+            qs = qs.filter(lciq_score__gte=lciq_min)
+        if lciq_max is not None:
+            qs = qs.filter(lciq_score__lte=lciq_max)
+
         # ─────────────────────────────────────────────────────────────
         # 6) 年齢フィルタ（生年月日から算出）
         # ─────────────────────────────────────────────────────────────
@@ -165,19 +210,22 @@ class ProfilesAPI(_Base):
 
         def years_ago(n: int):
             # 例：年齢>=n → DOB <= years_ago(n)
-            y = today.year - int(n)
+            y = today.year - n
             try:
                 return date(y, today.month, today.day)
             except ValueError:
                 # うるう日対策など
                 return date(y, today.month, 28)
 
-        age_min = request.GET.get("age_min")
-        age_max = request.GET.get("age_max")
-        if age_min:
-            qs = qs.filter(date_of_birth__lte=years_ago(int(age_min)))
-        if age_max:
-            qs = qs.filter(date_of_birth__gte=years_ago(int(age_max)))
+        try:
+            age_min = _parse_int_param(request.GET.get("age_min"), min_value=0, max_value=150)
+            age_max = _parse_int_param(request.GET.get("age_max"), min_value=0, max_value=150)
+        except ValueError:
+            return _bad_param("年齢の指定が不正です")
+        if age_min is not None:
+            qs = qs.filter(date_of_birth__lte=years_ago(age_min))
+        if age_max is not None:
+            qs = qs.filter(date_of_birth__gte=years_ago(age_max))
 
         # ─────────────────────────────────────────────────────────────
         # 7) 半径検索（km）
@@ -187,12 +235,15 @@ class ProfilesAPI(_Base):
         radius = (request.GET.get("radius") or "").strip()
         lat_s = (request.GET.get("lat") or "").strip()
         lon_s = (request.GET.get("lon") or "").strip()
-        if radius and lat_s and lon_s:
+        if radius or lat_s or lon_s:
             try:
-                R = float(radius)
-                lat0 = float(lat_s)
-                lon0 = float(lon_s)
+                R = _parse_float_param(radius, min_value=0, max_value=20000, exclusive_min=True)
+                lat0 = _parse_float_param(lat_s, min_value=-90, max_value=90)
+                lon0 = _parse_float_param(lon_s, min_value=-180, max_value=180)
+            except ValueError:
+                return _bad_param("位置・半径パラメータが不正です")
 
+            if R is not None and lat0 is not None and lon0 is not None:
                 # 緯度1度 ≒ 111.32 km、経度は緯度により収縮するので cos(lat) 補正
                 lat_deg = R / 111.32
                 lon_coef = max(0.1, cos(radians(lat0)))
@@ -216,9 +267,6 @@ class ProfilesAPI(_Base):
                 ).order_by('_d2', '-id')
 
                 near_sorted = True
-            except ValueError:
-                # パラメータが不正な場合は半径検索を無視
-                pass
 
         # ─────────────────────────────────────────────────────────────
         # 8) ソート & distinct
@@ -293,8 +341,11 @@ class MatchesAPI(_Base):
               .filter(Q(from_user=me, to_user_id__in=visible_profiles(me).values("user_id")) |
                       Q(to_user=me, from_user_id__in=visible_profiles(me).values("user_id")))
               .order_by("-id"))
-        pid = request.query_params.get("partner_id")
-        if pid:
+        try:
+            pid = _parse_int_param(request.query_params.get("partner_id"), min_value=1)
+        except ValueError:
+            return _bad_param("partner_idが不正です")
+        if pid is not None:
             qs = qs.filter(Q(from_user_id=pid) | Q(to_user_id=pid))
 
         paginator = PageNumberPagination()
@@ -318,10 +369,10 @@ class MessagesAPI(APIView):
         try:
             after = int(request.query_params.get("after", 0))
             before = int(request.query_params.get("before", 0))
-        except ValueError:
-            return Response({"detail": "履歴の位置が不正です"}, status=400)
+        except (TypeError, ValueError):
+            return _bad_param("履歴の位置が不正です")
         if min(after, before) < 0 or max(after, before) > 2**63 - 1 or (after and before):
-            return Response({"detail": "履歴の位置が不正です"}, status=400)
+            return _bad_param("履歴の位置が不正です")
 
         messages = Message.objects.filter(
             Q(sender=me, receiver=other) | Q(sender=other, receiver=me)
@@ -569,7 +620,8 @@ class ReportsSentAPI(_Base):
     def get(self, request):
         me = request.user
         qs = (Report.objects
-              .select_related("reporter","reported","reported__userprofile")
+              .select_related("reporter", "reporter__userprofile", "reported", "reported__userprofile")
+              .prefetch_related("reporter__profile_photos", "reported__profile_photos")
               .filter(reporter=me)
               .order_by("-created_at"))
         paginator = PageNumberPagination()
@@ -874,8 +926,11 @@ class LikesSentAPI(_Base):
               .prefetch_related("to_user__profile_photos", "to_user__verifications")
               .filter(from_user=me, status="like", to_user_id__in=visible_profiles(me).values("user_id"))
               .order_by("-created_at"))
-        tid = request.query_params.get("to_user_id")
-        if tid:
+        try:
+            tid = _parse_int_param(request.query_params.get("to_user_id"), min_value=1)
+        except ValueError:
+            return _bad_param("to_user_idが不正です")
+        if tid is not None:
             qs = qs.filter(to_user_id=tid)
         paginator = PageNumberPagination()
         page = paginator.paginate_queryset(qs, request)

@@ -23,9 +23,7 @@ compose.yml
 # env files
 .env*
 !.env.example
-.env*
-!.env.example
-.env-production
-.env-local
-# Local database backups
+
+# Local database backups & sensitive local fixtures
 /db.bak.*
+fixtures/sample_data.json
