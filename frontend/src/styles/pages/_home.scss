@@ -1,1054 +1,793 @@
-@use "../global/global" as *;
+// frontend/src/styles/pages/_home.scss
+// Mobile-first 430px centered public LP — strictly semantic tokens (UI_GUIDE §2–§6)
 
-
-
-@mixin fs-1 {
-    font-size: calc(2.5rem + 1.5vw);
-    @media (min-width: 1200px) {
-        font-size: 2.5rem;
-    }
+.lp-backdrop {
+  width: 100%;
+  min-height: var(--app-h);
+  background: var(--bg-backdrop);
+  display: flex;
+  justify-content: center;
 }
 
-@mixin fs-2 {
-    font-size: calc(2rem + 0.9vw);
-    @media (min-width: 1200px) {
-        font-size: 2rem;
-    }
+.lp-shell {
+  width: 100%;
+  max-width: var(--shell-max-w);
+  min-height: var(--app-h);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+
+  @media (min-width: 480px) {
+    box-shadow: 0 0 0 1px var(--border-default), var(--shadow-shell);
+  }
 }
 
-@mixin fs-3 {
-    font-size: calc(1.75rem + 0.6vw);
-    @media (min-width: 1200px) {
-        font-size: 1.75rem;
-    }
+/* ─── Sticky Header ─── */
+.lp-header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  min-height: var(--header-h);
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
-@mixin fs-4 {
-    font-size: 1.5rem;
+.lp-logo {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  text-decoration: none;
+
+  img {
+    height: 28px;
+    width: auto;
+    display: block;
+  }
 }
 
-@mixin fs-5 {
-    font-size: 1.25rem;
+.lp-header__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
-@mixin fs-6 {
-    font-size: 1rem;
+.lp-login-pill {
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--brand-primary);
+  color: var(--brand-primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+
+  &:hover {
+    background: var(--brand-primary-soft);
+  }
 }
 
-%fs-1 {
-    @include fs-1;
+.lp-menu-btn {
+  width: var(--tap-min);
+  height: var(--tap-min);
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+
+  &:hover {
+    background: var(--bg-subtle);
+  }
 }
 
-%fs-2 {
-    @include fs-2;
+/* ─── Main Sections ─── */
+.lp-main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding-bottom: var(--space-8);
 }
 
-%fs-3 {
-    @include fs-3;
+.lp-section {
+  padding-inline: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  scroll-margin-top: calc(var(--header-h) + var(--space-4));
 }
 
-%fs-4 {
-    @include fs-4;
+.lp-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
-%fs-5 {
-    @include fs-5;
+.lp-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: flex-start;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--brand-primary-soft);
+  color: var(--brand-primary);
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
-%fs-6 {
-    @include fs-6;
+.lp-eyebrow--lciq {
+  background: var(--lciq-soft);
+  border: 1px solid var(--lciq-border);
+  color: var(--lciq-text);
 }
 
-@mixin fuki{
-    &::before, &::after{
-        content: '';
-        background-image: url(/img/fuki1.svg);
-        width: 20px;
-        height: 20px;
-        background-repeat: no-repeat;
-        background-position: center;
-        background-size: contain;
-    }
-    &::after{
-        transform: scaleX(-1);
-    }
+.lp-section-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-primary);
 }
 
-
-
-.mm-spn.mm-spn--light{
-    background-color: unset;
-}
-.mm-spn li:after{
-    margin-left: 0;
+.lp-section-lead {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 1.65;
+  color: var(--text-secondary);
 }
 
-.home{
-    position: relative;
-    // .header{
-    //     position: absolute;
-    //     top: 0;
-    //     left: 0;
-    //     width: 100%;
-    //     background-color:  rgba($color: white, $alpha: 0.9);
-    //     border-bottom: 1px lightgray solid;
-    //     &__wrap{
-    //         display: flex;
-    //         align-items: center;
-    //         justify-content: space-between;
-    //         width: 100%;
-    //         padding: 8px 16px;
-    //         @include md{
-    //         display: none;
-    //         }
-    //         .logo{
-    //             img{
-    //                 height: 40px;
-    //             }
-    //         }
-    //         ul{
-    //             @include flex();
-    //             gap: 16px;
-    //         }
-    //     }
-    //     .sp{
-    //         display: none;
-    //         @include md{
-    //             display: flex;
-    //         }
-    //         .nav-button{
-    //             background-color: unset;
-    //             border: unset;
-    //             box-shadow: unset;
-    //             border-radius: unset;
-    //             width: auto;
-    //             transition: unset;
-    //         }
-    //     }
-    // }
-    .kv{
-        &__wrap{
-            width: 100%;
-            height: 100vh;
-            background-image: url(/img/kv.webp);
-            background-position: center;
-            background-size: cover;
-            display: flex;
-            align-items: center;
-            justify-content: flex-end;
-            @include md{
-                padding: unset;
-                background-position: 20%;
-            }
-            .area{
-                width: 50%;
-                height: 100%;
-                @include flex();
-                @include md{
-                width: 100%;
-                }
-                .box{
-                    @include flex();
-                    flex-direction: column;
-                    gap: 40px;
-                    background-color: rgba($color: white, $alpha: 0.9);
-                    border-radius: 1rem;
-                    padding: 3rem;
-                    width: 70%;
-                    max-width: 400px;
-                    @include md{
-                    width: auto;
-                    }
-                    h2{
-                        color: $mc;
-                        @include fs-3;
-                        font-weight: bold;
-                        letter-spacing: 4px;
-                        &::after{
-                            content: '';
-                            width: 40px;
-                            height: 2px;
-                            background-color: $mc;
-                            margin: 16px auto;
-                        }
-                    }
-                    h3{
-                        text-align: center;
-                        line-height: 1.6;
-                    }
-                    .wrap{
-                        @include flex();
-                        flex-direction: column;
-                        gap: 8px;
-                        width: 100%;
-                        .button{
-                            color: white;
-                            background-color: $mc;
-                            padding: 8px;
-                            @include flex();
-                            width: 100%;
-                            border-radius: 100px;
-                        }
-                    }
-
-                }//box
-            }
-        }//__wrap
-    }//kv
-
-    .cv{
-        position: fixed;
-        bottom: 0;
-        left: 0;
-        width: 100%;
-        z-index: 999;
-        border-top: 1px lightgray solid;
-        background-color:  rgba($color: white, $alpha: 0.9);
-        margin-bottom: 0px;
-        transform:translateY(100%);
-        opacity: 0;
-        transition:opacity .4s ease, transform .4s ease;
-        box-sizing: border-box;
-        &__wrap{
-            @include flex();
-            padding: 16px;
-            .button{
-                background-color: $mc;
-                @include flex();
-                width: 300px;
-                border-radius: 100px;
-                color:white;
-                padding: 8px;
-
-            }
-        }
-        &.show{
-            opacity: 1;
-            transform:translateY(0);
-        }
-    }
-        .midashi{
-            @include flex();
-            flex-direction: column;
-            .h1{
-                @include fs-3;
-                color: $mc;
-                text-align: center;
-                font-weight: bold;
-                margin-bottom: 16px;
-                @include md{
-                    @include fs-5;
-                }
-            }
-            p{
-                text-align: center;
-                margin-bottom: 16px;
-                @include md{
-                    text-align: left;
-                }
-            }
-            .banner{
-                &__wrap{
-                    width: 70%;
-                    margin: 0 auto;
-                    @include md{
-                        width: 100%;
-                    }
-                    a{
-                        display: block;
-                        height: 80px;
-                        img{
-                            height: 100%;
-                            width: auto;
-                            object-fit: contain;
-                        }
-                    }
-                }
-            }
-        }//midashi
-        .mainTitle{
-            @include flex();
-            @include fs-3;
-            font-weight: bold;
-            color: $mc;
-            letter-spacing: 10px;
-            @include md{
-                @include fs-4;    
-                letter-spacing: normal;
-                margin-bottom: 16px;
-            }
-        }
-        .feature{
-            &__wrap{
-                .area{
-                    margin-bottom: 80px;
-                    .title{
-                        margin-bottom: 16px;
-                        .honki{
-                            @include fs-3;
-                            @include flex();
-                            gap: 16px;
-                            color: $mc;
-                            font-weight: bold;
-                            @include md{
-                                @include fs-5;
-                            }
-                            &::before, &::after{
-                                content: '';
-                                background-image: url(/img/fuki1.svg);
-                                width: 20px;
-                                height: 20px;
-                                background-repeat: no-repeat;
-                                background-position: center;
-                                background-size: contain;
-                            }
-                            &::after{
-                                transform: scaleX(-1);
-                            }
-                        }
-                        .subtitle{
-                            @include fs-3;
-                            text-align: center;
-                            margin-top: 8px;
-                            font-weight: bold;
-                            @include md{
-                                @include fs-5;
-                            }
-                        }
-                    }
-                    .outer{
-                        @include flex();
-                        gap: 16px;
-                        align-items: flex-start;
-                        @include sp{
-                            flex-direction: column;
-                        }
-                        .box{
-                            flex: 1;
-                            .img{
-                                img{
-                                    width: 100%;
-                                    aspect-ratio: 16/9;
-                                    object-fit: cover;
-                                }
-                            }
-                            .text{
-                                .head{
-                                    font-weight: bold;
-                                    margin: 8px auto 4px;
-                                    @include fs-4;
-                                    @include md{
-                                        @include fs-5;
-                                    }
-                                }
-                                p{
-                                    font-size: 1rem;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }//feature
-
-        .koe{
-            .area{
-                margin-top: 16px;
-                display: grid;
-                grid-template-columns: repeat(3,1fr);
-                align-items: start;
-                gap: 16px;
-                @include md{
-                    grid-template-columns: 1fr;
-                }
-                .box{
-                    .img{
-                        img{
-                            width: 100%;
-                            aspect-ratio: 16/9;
-                            object-fit: cover;
-                        }
-                    }
-                    .text{
-                        .head{
-                            font-weight: bold;
-                            margin: 8px auto 4px;
-                            @include fs-6;
-                            @include md{
-                                @include fs-5;
-                            }
-                        }
-                        p{
-                            @include fs-6;
-                            @include md{
-                                font-size: 1rem;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        
-        .oaite{
-            .mainTitle{
-                margin-bottom: 16px;
-            }
-            p{
-                text-align: center;
-                margin-bottom: 40px;
-            }
-
-            .oaite__splide{
-                @include flex();
-                white-space: nowrap;
-                justify-content: flex-start;
-                .slick-track{
-                    @include flex();
-                    gap: 16px;
-                }
-                .box{
-                    flex-shrink: 0;
-                    .image{
-                        position: relative;
-                        z-index: 0;
-                        img{
-                            max-width: 200px;
-                            width: 100%;
-                            height: 100%;
-                            border-radius: 8px;
-                            object-fit: cover;
-                            aspect-ratio: 1/1;
-                        }
-                    }
-                    .info{
-                        position: absolute;
-                        padding: 4px;
-                        height: auto;
-                        bottom: 0;
-                        left: 0;
-                        width: 100%;
-                        z-index: 1;
-                        background-color: rgba($color: white, $alpha: 0.5); // 赤色、透明度50%
-                        @include flex();
-                        gap: 4px;
-                        .name{
-                            font-weight: bold;
-                            @include fs-6;
-                            &::after{
-                                content: '/';
-                                margin-left: 4px;
-                                font-weight: normal;
-                            }
-                        }
-                        .lciq{
-                            margin-left: 8px;
-                            @include fs-6;
-                            @include flex();
-                            align-items: baseline;
-                            &::after{
-                                content: '/LCIQ';
-                                @include fs-6;
-                                font-family: $mincho;
-                                margin-left: 4px;
-                            }
-                        }
-                    }
-                }
-            }
-
-            .button-area{
-                @include flex();
-                gap: 16px;
-                margin: 40px auto;
-                button{
-                    color: white;
-                    padding: 4px;
-                    &.female{
-                        $female-color:$pink;
-                        border: 1px $female-color solid;
-                        background-color: white;
-                        color: $female-color;
-                        &.active{
-                            border: unset;
-                            background-color: $female-color;
-                            color: white;
-                        }
-                    }
-                    &.male{
-                        $male-color:$mc;
-                        border: 1px $male-color solid;
-                        background-color: white;
-                        color: $male-color;
-                        &.active{
-                            background-color: $male-color;
-                            border: unset;
-                            color: white;
-                        }
-                    }
-                }
-
-            }
-        }//oaite
-
-
-        .subtitle{
-            text-align: center;
-            margin-top: 24px;
-            @include md{
-                margin-top: 8px;
-                text-align: left;
-            }
-            span{
-                display: block;
-                text-align: center;
-                @include md{
-                    font-size: 12px;
-                    text-align: left;
-                    margin-top: 4px;
-                }
-            }
-        }
-
-        .price-home{
-            $free-color:$green;
-            $standard-color:$mc;
-            $option-color:$pink;
-            .subtitle{
-                margin-top: 16px;
-            }
-
-            &__wrap{
-                .numb-month{
-                    display: flex;
-                    align-items: baseline;
-                    @include fs-2();
-                    font-weight: bold;
-                    gap: 4px;
-                    @include md{
-                        @include fs-2;
-                    }
-                    &::after{
-                        content: '円/月';
-                        @include fs-5;
-                        @include md{
-                            @include fs-6;
-                        }
-                    }
-
-                }
-                .frame-area{
-                    margin: 40px auto;
-                    max-width: 768px;
-                    .box{
-                        .head{
-                            width: 100%;
-                            @include flex();
-                            color: white;
-                            background-color: $free-color;
-                        }
-                        .wrap{
-                            border: 1px $free-color solid;
-                            padding: 16px;
-                            .outer{
-                                @include flex();
-                                @include md{
-                                    flex-direction: column;
-                                    gap: 40px;
-                                }
-                                .left, .right{
-                                    flex:1;
-                                }
-                                .left{
-                                    @include flex();
-                                    flex-direction: column;
-                                    gap: 16px;
-                                    p{
-                                        @include fs-6;
-                                        text-align: center;
-                                        @include md{
-                                            @include fs-5;
-                                        }
-                                    }
-                                }
-                                .right{
-                                    ul{
-                                        li{
-                                            &::before{
-                                                @include gi(check);
-                                                color: $free-color;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                .standard-area{
-                    .catch{
-                        text-align: center;
-                        @include flex();
-                        margin: 80px auto;
-                        display: flex;
-                        align-items: end;
-                        justify-content: center;
-                        @include fuki();
-                    }
-                    .plan{
-                        @include flex();
-                        gap: 40px;
-                    }
-                }
-                .pack-area{
-                    display: grid;
-                    grid-template-columns: repeat(3,300px);
-                    gap: 16px;
-                    margin-top: 40px;
-                    overflow-x: auto;
-                    justify-content: start;
-                    padding: 16px 0px;
-                    @include md{
-                        grid-template-columns: repeat(3,80vw);
-                        justify-content: start;
-                    }
-                    .box{
-                        display: flex;
-                        flex-direction: column;
-                        gap: 40px;
-                        box-shadow: 0px 0px 15px -10px #777777;
-                        padding: 8px;
-                        padding-bottom: 40px;
-                        .head{
-                            @include flex();
-                            font-weight: bold;
-                            background-color: $standard-color;
-                            color: white;
-                            padding: 8px;
-                        }
-                        .inner{
-                            text-align: center;
-                            font-weight: bold;
-                            @include flex();
-                            .getugaku{
-                                @include fs-2;
-                                justify-content: center;
-                            }
-                        }
-                        .amount{
-                            @include flex();
-                            align-items: baseline;
-                            gap: 4px;
-                            &::before{
-                                content: '合計';
-                                padding: 4px 16px;
-                                background-color:gray;
-                                color: white;
-                                margin-right: 4px;
-                            }
-                        }
-                        .special{
-                            width: 100%;
-                            border-radius: 16px;
-                            border: 1px $mc solid;
-                            padding: 8px;
-                        }
-                        .agel{
-                            .wrap{
-                                @include flex();
-                                flex-direction: column;
-                                gap: 8px;
-                                .numb{
-                                    @include flex();
-                                    align-items: baseline;
-                                    font-weight: bold;
-                                    @include fs-2();
-                                    @include md{
-                                        @include fs-2;
-                                    }
-                                    span{
-                                        @include fs-5;
-                                    }
-                                }
-                                .inner{
-                                    @include flex();
-                                    font-weight: bold;
-                                    text-align: left;
-                                    gap: 8px;
-                                    &::before{
-                                        content:'';
-                                        width: 40px;
-                                        height: 40px;
-                                        background-image: url(/img/a-gel.png);
-                                        background-position: center;
-                                        background-size: contain;
-                                        background-repeat: no-repeat;
-                                    }
-                                }
-                            }
-                        }
-                        .opening{
-                            border: 1px $pink solid;                            
-                            .wrap{
-                                .head{
-                                    @include flex();
-                                    gap: 4px;
-                                    color: $pink;
-                                    background: unset;
-                                    padding: unset;
-                                    margin-top: 8px;
-                                    &::before,&::after{
-                                        content: '';
-                                        background-image: url("/img/fuki2.svg");
-                                        background-repeat: no-repeat;
-                                        background-size: contain;
-                                        background-position: bottom;
-                                        width: 20px;
-                                        height: 20px;
-                                    }
-                                    &::after{
-                                        transform: scaleX(-1);
-                                    }
-                                }
-                                .span{
-                                    font-weight: bold;
-                                    @include fs-2();
-                                    color: $pink;
-                                    @include flex();
-                                    @include md{
-                                        @include fs-3;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                .option-area{
-                    margin-top: 40px;
-                    .catch{
-                        text-align: center;
-                        @include flex();
-                        @include md{
-                            text-align: left;
-                        }
-                    }
-                    .box{
-                        .head{
-                            background-color: $option-color;
-                        }
-                        .wrap{
-                            border: 1px $option-color solid;
-                            .outer{
-                                .left{
-                                    .off{
-                                        display: none;
-                                    }
-                                    .sp{
-                                        display: none;
-                                    }
-                                    &.special{
-                                        $tri-gap: 8px;
-                                        @include flex();
-                                        flex-direction: column;
-                                        gap: $tri-gap;
-                                        .normal{
-                                            position: relative;
-                                            @include flex();
-                                            gap: 8px;
-                                            .off{
-                                                @include flex();
-                                                background-color: red;
-                                                color: white;
-                                                font-weight: bold;
-                                                border-radius: 100%;
-                                                aspect-ratio: 1/1;
-                                                padding: 8px;
-                                                text-align: center;
-                                            }
-                                            .numb-month{
-                                                @include flex();
-                                                align-items: flex-end;
-                                                margin: auto;
-                                                position: relative;
-                                                border: unset;
-                                                &::before{
-                                                    content: "";
-                                                    height: 2px;
-                                                    position: absolute;
-                                                    width: 100%;
-                                                    top: 50%;
-                                                    background-color: red;
-                                                }
-                                            }
-                                        }
-                                        .sp{
-                                            @include flex();
-                                            flex-direction: column;
-                                            gap: $tri-gap;
-                                            .triangle{
-                                                span{
-                                                    @include fs-3;
-                                                }
-                                            }
-                                            .numb-month{
-                                                @include fs-2();
-                                                font-weight: bold;
-                                                @include flex();
-                                                align-items: flex-end;
-                                                gap: 4px;
-                                                color: red;
-                                                span{
-                                                    @include fs-5;
-                                                    margin-bottom: 4px;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                .right{
-                                    ul{
-                                        li{
-                                            &::before{
-                                                @include gi(check);
-                                                color: $option-color;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-
-        .security{
-            &__wrap{
-                margin-top: 40px;
-                display: grid;
-                grid-template-columns: repeat(4,1fr);
-                gap: 40px;
-                @include md{
-                    grid-template-columns: repeat(2,1fr);
-                }
-                .box{
-                    @include flex();
-                    flex-direction: column;
-                    gap: 8px;
-                    span{
-                        @include fs-6;
-                    }
-                }
-            }
-        }//security
-
-        .faq{
-            &__wrap{
-                margin-top: 40px;
-                .box{
-                    margin-bottom: 16px;
-                    .q{
-                        padding: 0px 16px;
-                        width: 100%;
-                        .title{
-                            color: $mc;
-                            &::before{
-                                content: 'Q';
-                                @include fs-3;
-                                font-weight: bold;
-                                margin-right: 16px;
-                            }
-                        }
-                    }
-                    .a{
-                        background-color: $lb;
-                        padding: 8px 16px;
-                        width: 100%;
-                        .title{
-                            color: $pink;
-                            display: flex;
-                            align-items: center;
-                            width: 100%;
-                            &:hover{
-                                cursor: pointer;
-                            }
-                            &::before{
-                                content: 'A';
-                                @include fs-2;
-                                font-weight: bold;
-                                margin-right: 16px;
-                            }
-                            span{
-                                display: flex;
-                                align-items: center;
-                                width: 100%;
-                                justify-content: space-between;
-                            }
-                        }
-                    }
-                }//box
-            }//__wrap
-        }//faq  
-
-        .exm-banner{
-            @include flex();
-            flex-direction: column;
-            margin: 80px auto;
-            h2{
-                font-weight: bold;
-                text-align: center;
-                @include flex();
-                margin-bottom: 40px;
-                line-height: 150%;
-            }
-        }
-
-    //■■■■■■■■■■■ swiper ■■■■■■■■■■■ //
-
-    .oaite__loop{
-        &.swiper {
-            width: 100%;
-            overflow: hidden; /* スライダー外の要素を隠す */
-        }
-        
-        .swiper-slide {
-            width: auto; /* コンテンツの幅に合わせる */
-            @include flex();
-        }
-
+.lp-footnote {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--text-muted);
 }
 
-
-.nav{
-    &__wrap{
-        .logo{
-            height: auto;
-            img{
-                height: 40px;
-            }
-        }
-        .menu{
-            @include flex();
-            gap: 40px;
-            ul{
-                @include flex();
-                gap: 40px;
-            }
-            .login{
-                padding: 8px 16px;
-                border-radius: 100px;
-                background-color: $pink;
-                color: white;
-                span{
-                    @include flex();
-                    gap: 8px;
-                    color: white;
-                    &::before{
-                        font: var(--fa-font-solid);
-                        content: '\f090';
-                        color: white;
-                        @include fs-6;
-                    }
-                }
-            }   
-        }
-    }
-    &__sp{
-        justify-content: space-between;
-        align-items: center;
-        .logo{
-            z-index: 99999;
-            img{
-                height: 35px;
-            }
-        }
-    }//__sp
-    .nav-inner{
-        @include flex();
-        flex-direction: column;
-        justify-content: space-between;
-        height: 100%;
-        ul{
-            width: 100%;
-            padding-top: 60px;
-            li{
-                border-bottom: 1px $mc dotted;
-                &:first-child{
-                    border-top: 1px $mc dotted;
-                }
-                a{
-                    &::after{
-                        font: var(--fa-font-solid);
-                        content: '\f105';
-                        @include fs-5;
-                        color: $mc;
-                    }
-                }
-            }
-        }
-        .login{
-            padding: 8px 16px;
-            border-radius: 100px;
-            background-color: $pink;
-            color: white;
-            margin-bottom: 100px;
-            width: 90%;
-            span{
-                @include flex();
-                gap: 8px;
-                color: white;
-                &::before{
-                    font: var(--fa-font-solid);
-                    content: '\f090';
-                    color: white;
-                    @include fs-6;
-                }
-            }
-        }
-    }
+/* ─── Hero ─── */
+.lp-hero {
+  padding: var(--space-6) var(--space-4) var(--space-5);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
 }
 
+.lp-hero__copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
 
-.footer-home{
-    background-color: $lb;
-    padding: 40px 0px;
-    .sns{
-        @include flex();
-        justify-content: space-around;
-        img{
-            max-height: 40px;
-        }
-    }
-    &__wrap{
-        margin: 40px auto;
-        ul{
-            display: grid;
-            grid-auto-flow: column;
-            grid-template-rows: repeat(4, auto);
-            gap: 4px;
-            @include md{
-                grid-auto-flow: row;
-                justify-items: center; /* 中央揃えを維持 */
-            }
-            li{
-                a{
-                    @include fs-6;
-                }
-            }
-        }
-    }
-    .logo{
-        @include flex();
-        img{
-            width: 150px;
-            height: auto;
-        }
-    }
-    .cr{
-        @include flex();
-        text-align: center;
-        padding: 40px 0px;
+.lp-hero__title {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.lp-hero__desc {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 1.7;
+  color: var(--text-secondary);
+}
+
+.lp-hero__media {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--bg-subtle);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    display: block;
+  }
+}
+
+.lp-hero__trust {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.lp-trust-chip {
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  text-align: center;
+  color: var(--brand-primary);
+
+  span {
+    font-size: var(--text-xs);
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.3;
+  }
+}
+
+.lp-cta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.lp-btn-primary {
+  width: 100%;
+  min-height: var(--cta-h);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-pill);
+  background: var(--brand-primary);
+  color: var(--text-inverse);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+
+  &:hover {
+    background: var(--brand-primary-hover);
+    color: var(--text-inverse);
+  }
+}
+
+.lp-btn-secondary {
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+
+  &:hover {
+    background: var(--bg-subtle);
+    color: var(--text-primary);
+  }
+}
+
+/* ─── Cards ─── */
+.lp-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.lp-feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.lp-feature-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.lp-feature-card__img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: var(--bg-subtle);
+  overflow: hidden;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+}
+
+.lp-feature-card__body {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.lp-feature-card__title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.lp-feature-card__text {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+/* ─── Testimonials ─── */
+.lp-voice-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.lp-voice-card {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.lp-voice-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.lp-voice-card__avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-pill);
+  object-fit: cover;
+  object-position: center top;
+  background: var(--bg-subtle);
+  flex-shrink: 0;
+}
+
+.lp-voice-card__title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lp-voice-card__body {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+/* ─── Sample Member Preview ─── */
+.lp-seg {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-1);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+}
+
+.lp-seg__btn {
+  min-height: var(--tap-min);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard),
+              color var(--dur-fast) var(--ease-standard);
+
+  &.is-active {
+    background: var(--bg-surface);
+    color: var(--brand-primary);
+    box-shadow: var(--shadow-card);
+  }
+}
+
+.lp-sample-strip {
+  display: flex;
+  gap: var(--space-3);
+  overflow-x: auto;
+  padding-bottom: var(--space-1);
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lp-sample-card {
+  position: relative;
+  flex: 0 0 144px;
+  aspect-ratio: 4 / 5;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--bg-subtle);
+  scroll-snap-align: start;
+  display: block;
+  text-decoration: none;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center top;
+    display: block;
+  }
+}
+
+.lp-sample-card__pill {
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--bg-overlay);
+  color: var(--text-inverse);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+/* ─── Pricing ─── */
+.lp-plan-card {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.lp-plan-card--highlight {
+  border-color: var(--brand-primary);
+}
+
+.lp-plan-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.lp-plan-card__name {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lp-plan-card__price {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  color: var(--brand-primary);
+}
+
+.lp-plan-card__yen {
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.lp-plan-card__unit {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.lp-check-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    font-size: var(--text-md);
+    line-height: 1.5;
+    color: var(--text-primary);
+  }
+}
+
+.lp-check-icon {
+  color: var(--brand-primary);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.lp-pack-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.lp-pack-row {
+  padding: var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.lp-pack-row__meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.lp-pack-row__name {
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lp-pack-row__total {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.lp-campaign-pill {
+  align-self: flex-start;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--brand-accent-soft);
+  color: var(--brand-accent-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.lp-pack-row__price {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.lp-pack-row__monthly {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  color: var(--brand-primary);
+  line-height: 1.2;
+}
+
+.lp-option-price-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.lp-strike {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+/* ─── Security Grid ─── */
+.lp-sec-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.lp-sec-card {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.lp-sec-card__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  background: var(--brand-primary-soft);
+  color: var(--brand-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lp-sec-card__title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lp-sec-card__desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* ─── FAQ Accordion ─── */
+.lp-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.lp-faq-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.lp-faq-trigger {
+  width: 100%;
+  min-height: 52px;
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  text-align: left;
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.45;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+
+  &:hover {
+    background: var(--bg-subtle);
+  }
+}
+
+.lp-faq-chevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease-standard);
+
+  &.is-open {
+    transform: rotate(180deg);
+  }
+}
+
+.lp-faq-answer {
+  padding: 0 var(--space-4) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+
+  p {
+    margin: var(--space-3) 0 0;
+    font-size: var(--text-md);
+    line-height: 1.65;
+    color: var(--text-secondary);
+  }
+}
+
+/* ─── Partner Info Card ─── */
+.lp-partner-card {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.lp-partner-card__title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.lp-partner-card__desc {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+/* ─── Footer ─── */
+.lp-footer {
+  padding: var(--space-6) var(--space-4) var(--space-8);
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  text-align: center;
+}
+
+.lp-footer__links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2) var(--space-4);
+
+  a {
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--brand-primary);
+      text-decoration: underline;
     }
   }
+}
 
-}//home
+.lp-footer__logo img {
+  height: 24px;
+  width: auto;
+  display: block;
+}
+
+.lp-footer__cr {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* ─── Nav Sheet ─── */
+.lp-sheet-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.lp-sheet-link {
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  font-weight: 500;
+  text-decoration: none;
+
+  &:hover {
+    color: var(--brand-primary);
+  }
+}
+
+.lp-sheet-cta {
+  margin-top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}

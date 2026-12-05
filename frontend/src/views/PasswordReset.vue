@@ -1,19 +1,33 @@
+<!-- src/views/PasswordReset.vue -->
 <script setup>
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import {
+  IconAlertCircle,
+  IconCircleCheck,
+  IconEye,
+  IconEyeOff,
+  IconKey,
+  IconLoader2,
+  IconMailCheck,
+} from '@tabler/icons-vue'
 import { api } from '@/api'
 import { useAuth } from '@/stores/useAuth'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+
 const params = new URLSearchParams(route.hash.slice(1))
 const uid = params.get('uid')
 const token = params.get('token')
 const confirming = Boolean(uid && token)
+
 const email = ref('')
 const password = ref('')
 const confirmation = ref('')
+const showPw = ref(false)
+const showConfirmPw = ref(false)
 const pending = ref(false)
 const done = ref(false)
 const error = ref('')
@@ -29,7 +43,10 @@ async function submit() {
   try {
     if (confirming) {
       await api.post('auth/password/reset/confirm/', {
-        uid, token, new_password1: password.value, new_password2: confirmation.value,
+        uid,
+        token,
+        new_password1: password.value,
+        new_password2: confirmation.value,
       })
       auth.setToken('')
       await router.replace({ name: 'password-reset' })
@@ -39,8 +56,11 @@ async function submit() {
     done.value = true
   } catch (failure) {
     const details = failure.response?.data
-    error.value = details?.new_password2?.[0] || details?.new_password1?.[0] ||
-      (confirming ? '再設定できませんでした。リンクの期限と入力を確認してください。' : '送信できませんでした。時間をおいてお試しください。')
+    error.value = details?.new_password2?.[0]
+      || details?.new_password1?.[0]
+      || (confirming
+        ? '再設定できませんでした。リンクの期限と入力を確認してください。'
+        : '送信できませんでした。時間をおいてお試しください。')
   } finally {
     pending.value = false
   }
@@ -48,26 +68,138 @@ async function submit() {
 </script>
 
 <template>
-  <main class="container py-5" style="max-width: 520px">
-    <h1 class="h3 mb-4">パスワード再設定</h1>
-    <p v-if="error" role="alert" class="alert alert-danger">{{ error }}</p>
-    <template v-if="done">
-      <p role="status">{{ confirming ? 'パスワードを更新しました。' : '登録されている場合は、再設定の案内をメールでお送りします。' }}</p>
-      <router-link :to="{ name: 'login' }" class="btn btn-primary">ログインへ</router-link>
-    </template>
-    <form v-else @submit.prevent="submit">
-      <template v-if="confirming">
-        <label for="reset-password" class="form-label">新しいパスワード</label>
-        <input id="reset-password" v-model="password" type="password" autocomplete="new-password" required class="form-control mb-3">
-        <label for="reset-confirmation" class="form-label">新しいパスワード（確認）</label>
-        <input id="reset-confirmation" v-model="confirmation" type="password" autocomplete="new-password" required class="form-control mb-3">
-      </template>
-      <template v-else>
-        <label for="reset-email" class="form-label">登録したメールアドレス</label>
-        <input id="reset-email" v-model="email" type="email" autocomplete="email" required class="form-control mb-3">
-      </template>
-      <button type="submit" class="btn btn-primary" :disabled="pending">{{ confirming ? 'パスワードを更新' : '再設定メールを送る' }}</button>
-      <router-link :to="{ name: 'login' }" class="btn btn-link">ログインへ戻る</router-link>
-    </form>
-  </main>
+  <div class="app-backdrop">
+    <div class="app-shell guest-shell">
+      <main class="main-scroll auth-scroll">
+        <div class="auth-page">
+          <header class="auth-brand">
+            <router-link :to="{ name: 'home' }" class="auth-brand__logo">EXMATCH</router-link>
+          </header>
+
+          <section class="auth-card" aria-labelledby="reset-heading">
+            <div class="auth-card__emblem" aria-hidden="true">
+              <IconCircleCheck v-if="done && confirming" :size="26" :stroke-width="1.75" />
+              <IconMailCheck v-else-if="done" :size="26" :stroke-width="1.75" />
+              <IconKey v-else :size="26" :stroke-width="1.75" />
+            </div>
+
+            <h1 id="reset-heading" class="auth-card__title">パスワード再設定</h1>
+
+            <div v-if="error" class="auth-banner auth-banner--danger" role="alert">
+              <IconAlertCircle :size="18" :stroke-width="1.75" class="auth-banner__icon" aria-hidden="true" />
+              <span>{{ error }}</span>
+            </div>
+
+            <template v-if="done">
+              <p role="status" class="auth-card__lead auth-card__lead--center">
+                {{
+                  confirming
+                    ? 'パスワードを更新しました。新しいパスワードでログインしてください。'
+                    : '登録されている場合は、再設定の案内をメールでお送りします。'
+                }}
+              </p>
+              <router-link :to="{ name: 'login' }" class="auth-submit">
+                ログインへ
+              </router-link>
+            </template>
+
+            <form v-else class="auth-form" @submit.prevent="submit">
+              <p class="auth-card__lead">
+                {{
+                  confirming
+                    ? '新しいパスワードを入力してください。'
+                    : 'ご登録のメールアドレス宛に、再設定用のリンクをお送りします。'
+                }}
+              </p>
+
+              <template v-if="confirming">
+                <div class="auth-field">
+                  <label for="reset-password" class="auth-label">新しいパスワード</label>
+                  <div class="auth-pw-wrap">
+                    <input
+                      id="reset-password"
+                      v-model="password"
+                      :type="showPw ? 'text' : 'password'"
+                      autocomplete="new-password"
+                      required
+                      class="auth-input auth-input--pw"
+                      placeholder="新しいパスワードを入力"
+                    />
+                    <button
+                      type="button"
+                      class="auth-pw-toggle"
+                      :aria-label="showPw ? 'パスワードを隠す' : 'パスワードを表示'"
+                      @click="showPw = !showPw"
+                    >
+                      <IconEyeOff v-if="showPw" :size="20" :stroke-width="1.75" aria-hidden="true" />
+                      <IconEye v-else :size="20" :stroke-width="1.75" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+
+                <div class="auth-field">
+                  <label for="reset-confirmation" class="auth-label">新しいパスワード（確認）</label>
+                  <div class="auth-pw-wrap">
+                    <input
+                      id="reset-confirmation"
+                      v-model="confirmation"
+                      :type="showConfirmPw ? 'text' : 'password'"
+                      autocomplete="new-password"
+                      required
+                      class="auth-input auth-input--pw"
+                      placeholder="もう一度入力してください"
+                    />
+                    <button
+                      type="button"
+                      class="auth-pw-toggle"
+                      :aria-label="showConfirmPw ? '確認用パスワードを隠す' : '確認用パスワードを表示'"
+                      @click="showConfirmPw = !showConfirmPw"
+                    >
+                      <IconEyeOff v-if="showConfirmPw" :size="20" :stroke-width="1.75" aria-hidden="true" />
+                      <IconEye v-else :size="20" :stroke-width="1.75" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </template>
+
+              <template v-else>
+                <div class="auth-field">
+                  <label for="reset-email" class="auth-label">登録したメールアドレス</label>
+                  <input
+                    id="reset-email"
+                    v-model.trim="email"
+                    type="email"
+                    inputmode="email"
+                    autocomplete="email"
+                    required
+                    class="auth-input"
+                    placeholder="user@example.com"
+                  />
+                </div>
+              </template>
+
+              <button type="submit" class="auth-submit" :disabled="pending">
+                <IconLoader2 v-if="pending" :size="18" :stroke-width="2" class="auth-spin" aria-hidden="true" />
+                <span>
+                  {{
+                    pending
+                      ? '処理中…'
+                      : confirming
+                        ? 'パスワードを更新'
+                        : '再設定メールを送る'
+                  }}
+                </span>
+              </button>
+
+              <nav class="auth-links" aria-label="戻るリンク">
+                <router-link :to="{ name: 'login' }" class="auth-link">
+                  ログインへ戻る
+                </router-link>
+              </nav>
+            </form>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
 </template>

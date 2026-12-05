@@ -1,17 +1,22 @@
 <!-- src/components/ProfileChecklist.vue -->
 <script setup>
-import { ref, computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  IconChevronRight,
+  IconChartBar,
   IconCheck,
   IconChevronDown,
-  IconChartBar,
-  IconShieldCheck,
-  IconUserEdit,
+  IconChevronRight,
+  IconCircleCheckFilled,
+  IconClock,
   IconCrown,
   IconHeartPlus,
+  IconShieldCheck,
+  IconUserEdit,
 } from '@tabler/icons-vue'
+import BottomSheet from '@/components/BottomSheet.vue'
+import UnlockSheet from '@/components/UnlockSheet.vue'
+import { IDENTIFY_STATUS, useUnlockState } from '@/utils/unlockStage'
 
 const router = useRouter()
 
@@ -19,382 +24,776 @@ const props = defineProps({
   me: { type: Object, required: true },
   fields: { type: Array, required: true },
   customValues: { type: Object, required: true },
+  verifications: { type: [Array, Object], default: null },
 })
-const REQUIRED_FIXED = ['nickname', 'gender', 'main_area', 'sexual_object_pref', 'lciq_score', 'date_of_birth']
+
+const REQUIRED_FIXED = [
+  'nickname',
+  'gender',
+  'main_area',
+  'sexual_object_pref',
+  'lciq_score',
+  'date_of_birth',
+]
+
+const unlock = useUnlockState(
+  () => props.me,
+  () => props.verifications,
+)
+
+const isVerified = computed(() => unlock.value.isVerified)
+const identifyStatus = computed(() => unlock.value.identifyStatus)
 
 const missingFixedCnt = computed(() => {
   if (!props.me) return 0
-  return REQUIRED_FIXED.reduce((n,k)=>{
+  return REQUIRED_FIXED.reduce((n, k) => {
     const v = props.me[k]
-    return n + (v==null || String(v).trim()==='' ? 1 : 0)
-  },0)
+    return n + (v == null || String(v).trim() === '' ? 1 : 0)
+  }, 0)
 })
-const missingCustomCnt = computed(()=>{
-  const req = props.fields.filter(f=>!!f.required)
-  if (!req.length) return 0
-  return req.reduce((n,f)=>{
-    const raw = props.customValues[f.field_key]
-    const val = raw==null ? '' : String(raw).trim()
-    return n + (val ? 0 : 1)
-  },0)
-})
-const missingTotal = computed(()=> missingFixedCnt.value + missingCustomCnt.value)
-const allFilled    = computed(()=> missingTotal.value === 0)
 
-const isStandard = computed(()=>{
+const missingCustomCnt = computed(() => {
+  const req = props.fields.filter((f) => Boolean(f.required))
+  if (!req.length) return 0
+  return req.reduce((n, f) => {
+    const raw = props.customValues[f.field_key]
+    const val = raw == null ? '' : String(raw).trim()
+    return n + (val ? 0 : 1)
+  }, 0)
+})
+
+const missingTotal = computed(() => missingFixedCnt.value + missingCustomCnt.value)
+const allFilled = computed(() => missingTotal.value === 0)
+
+const isStandard = computed(() => {
   const p = props.me?.plan
   const exp = props.me?.plan_expiry ? new Date(props.me.plan_expiry) : null
-  return p==='standard' && exp && exp > new Date()
+  return p === 'standard' && exp && exp > new Date()
 })
-const plusFilled = computed(()=>{
-  const plusDefs = props.fields.filter(f=>f.category==='plus')
+
+const plusFilled = computed(() => {
+  const plusDefs = props.fields.filter((f) => f.category === 'plus')
   if (!plusDefs.length) return true
-  return plusDefs.some(f=>{
+  return plusDefs.some((f) => {
     const raw = props.customValues[f.field_key]
-    const val = raw==null ? '' : String(raw).trim()
-    return !!val
+    const val = raw == null ? '' : String(raw).trim()
+    return Boolean(val)
   })
 })
 
-// 全タスク定義（ベネフィットを前面に・done判定 + モーダル詳細）
+const verifyTaskMeta = computed(() => {
+  if (isVerified.value || identifyStatus.value === IDENTIFY_STATUS.APPROVED) {
+    return {
+      title: '本人確認を済ませる',
+      sub: '本人確認済み',
+      statusLabel: '承認済み',
+      statusTone: 'success',
+      detail: '本人確認が承認されています。鮮明な写真の閲覧やトークをご利用いただけます。',
+      ctaLabel: '提出状況を見る',
+      actionable: false,
+      icon: IconShieldCheck,
+    }
+  }
+  if (identifyStatus.value === IDENTIFY_STATUS.PENDING) {
+    return {
+      title: '本人確認を審査中です',
+      sub: '承認後に写真・トークが自動で解放されます',
+      statusLabel: '審査中',
+      statusTone: 'warning',
+      detail: '提出いただいた本人確認書類を確認しています。承認が完了すると、鮮明な写真とトークが自動で解放されます。',
+      ctaLabel: '提出状況を確認する',
+      actionable: false,
+      icon: IconClock,
+    }
+  }
+  if (identifyStatus.value === IDENTIFY_STATUS.REJECTED) {
+    return {
+      title: '本人確認書類を再提出する',
+      sub: '書類の再提出が必要です',
+      statusLabel: '再提出',
+      statusTone: 'danger',
+      detail: '鮮明な書類画像を再提出いただくと、お相手の鮮明な写真やトークが解放されます。',
+      ctaLabel: '本人確認書類を再提出する',
+      actionable: true,
+      icon: IconShieldCheck,
+    }
+  }
+  return {
+    title: '本人確認を済ませる',
+    sub: '鮮明な写真とトークを解放',
+    statusLabel: '',
+    statusTone: '',
+    detail: '本人確認を完了すると、お相手の鮮明な写真やマッチ後のメッセージ送信が解放されます。',
+    ctaLabel: '本人確認書類を提出する',
+    actionable: true,
+    icon: IconShieldCheck,
+  }
+})
+
 const tasks = computed(() => [
   {
     key: 'verify',
-    icon: IconShieldCheck,
-    title: '本人確認を済ませる',
-    sub: '本人確認書類を提出',
-    done: !!props.me?.id_doc_verified,
-    detail: 'マッチが成立し、身分証明書が承認されると、メッセージを送れるようになります。',
-    ctaLabel: '書類の提出へ',
+    icon: verifyTaskMeta.value.icon,
+    title: verifyTaskMeta.value.title,
+    sub: verifyTaskMeta.value.sub,
+    statusLabel: verifyTaskMeta.value.statusLabel,
+    statusTone: verifyTaskMeta.value.statusTone,
+    done: isVerified.value,
+    actionable: verifyTaskMeta.value.actionable,
+    detail: verifyTaskMeta.value.detail,
+    ctaLabel: verifyTaskMeta.value.ctaLabel,
     to: { name: 'profile-edit', hash: '#verification' },
-  },
-  {
-    key: 'lciq',
-    icon: IconChartBar,
-    title: 'マッチ率を上げる',
-    sub: 'LCIQ診断を登録',
-    done: !!props.me?.lciq_image_url,
-    detail: '6つの恋愛力を分析して、あなたの恋愛偏差値©︎をスコアリング。診断結果をプロフィールに登録できます。',
-    ctaLabel: '診断について見る',
-    to: '/h2lciq',
+    useUnlockSheet: true,
+    unlockFeature: 'general',
   },
   {
     key: 'profile',
     icon: IconUserEdit,
-    title: 'もっと自分を知ってもらう',
-    sub: 'プロフィールを完成させる',
+    title: '基本プロフィールを完成させる',
+    sub: allFilled.value ? '入力済み' : `あと ${missingTotal.value} 項目で完成`,
+    statusLabel: '',
+    statusTone: '',
     done: allFilled.value,
-    detail: `あと ${missingTotal.value} 項目で完成です。プロフィールが充実しているほど、あなたに合った相手が見つかりやすくなります。`,
-    ctaLabel: '入力する',
-    to: '/profile/edit',
+    actionable: !allFilled.value,
+    detail: `あと ${missingTotal.value} 項目で完成です。プロフィールが充実しているほど、価値観の合うお相手と出会いやすくなります。`,
+    ctaLabel: 'プロフィールを入力する',
+    to: { name: 'profile-edit' },
+    useUnlockSheet: false,
+  },
+  {
+    key: 'lciq',
+    icon: IconChartBar,
+    title: 'LCIQ診断を登録する',
+    sub: props.me?.lciq_image_url ? '登録済み' : '相性の見える化でマッチ率アップ',
+    statusLabel: '',
+    statusTone: '',
+    done: Boolean(props.me?.lciq_image_url),
+    actionable: !props.me?.lciq_image_url,
+    detail: '6つの恋愛力を分析して、あなたの恋愛偏差値を可視化。お相手との相性ガイドに役立ちます。',
+    ctaLabel: 'LCIQ診断について見る',
+    to: { name: 'h2lciq' },
+    useUnlockSheet: false,
   },
   {
     key: 'plus',
     icon: IconHeartPlus,
-    title: '本当に合う人と出会う',
-    sub: 'プラスプロフィールを書く',
+    title: 'プラスプロフィールを書く',
+    sub: plusFilled.value ? '入力済み' : '価値観・結婚観を伝える',
+    statusLabel: '',
+    statusTone: '',
     done: plusFilled.value,
-    detail: '「違った」と言いにくいことは、出会う前に知っておくのが一番。本当に合う人と出会うためのプロフィールです。',
-    ctaLabel: '入力する',
-    to: '/profile/edit',
+    actionable: !plusFilled.value,
+    detail: '「違った」と言いにくい結婚観や価値観を事前に共有でき、本当に合うお相手と出会いやすくなります。',
+    ctaLabel: 'プラスプロフィールを入力する',
+    to: { name: 'profile-edit' },
+    useUnlockSheet: false,
   },
   {
     key: 'standard',
     icon: IconCrown,
-    title: 'メッセージを続ける',
-    sub: 'スタンダード会員になる',
+    title: 'スタンダードプランを確認する',
+    sub: isStandard.value ? 'ご利用中' : '2通目以降のメッセージを続ける',
+    statusLabel: '',
+    statusTone: '',
     done: isStandard.value,
-    detail: '本人確認の承認後、マッチしたお相手に2通目以降のメッセージを送れます。',
+    actionable: !isStandard.value,
+    detail: '本人確認の承認後、マッチしたお相手に2通目以降のメッセージを送ってやり取りを深められます。',
     ctaLabel: 'プランを見る',
-    to: '/plan/checkout',
+    to: { name: 'plan-checkout' },
+    useUnlockSheet: false,
   },
 ])
 
 const totalCount = computed(() => tasks.value.length)
-const doneCount  = computed(() => tasks.value.filter(t => t.done).length)
-const percent    = computed(() => Math.round(doneCount.value / totalCount.value * 100))
+const doneCount = computed(() => tasks.value.filter((t) => t.done).length)
+const remainingCount = computed(() => totalCount.value - doneCount.value)
+const isAllDone = computed(() => remainingCount.value === 0)
+const percent = computed(() => Math.round((doneCount.value / totalCount.value) * 100))
 
-// 円グラフ用
-const RADIUS = 28
-const CIRCUM = 2 * Math.PI * RADIUS
-const dashOffset = computed(() => CIRCUM * (1 - percent.value / 100))
+// 次にやる1アクション（審査中で待機中なら他の未完了アクションを優先提案）
+const nextActionTask = computed(() => {
+  const actionable = tasks.value.find((t) => !t.done && t.actionable)
+  if (actionable) return actionable
+  return tasks.value.find((t) => !t.done) || null
+})
 
-// アコーディオン開閉
+const progressHeading = computed(() => {
+  if (isAllDone.value) return 'プロフィール設定は完了しています'
+  if (!isVerified.value && identifyStatus.value === IDENTIFY_STATUS.PENDING) {
+    return `本人確認を審査中（残り${remainingCount.value}ステップ）`
+  }
+  return `あと${remainingCount.value}ステップで体験を充実`
+})
+
+const progressBarStyle = computed(() => ({ width: `${percent.value}%` }))
+
 const expanded = ref(false)
-function toggle () { expanded.value = !expanded.value }
+const detailSheetOpen = ref(false)
+const selectedTask = ref(null)
+const unlockSheetOpen = ref(false)
+const unlockFeature = ref('general')
 
-// スルッと開く高さアニメ
-function onEnter (el) {
-  el.style.height = '0'
-  el.style.opacity = '0'
-  // 強制reflow
-  void el.offsetHeight
-  el.style.height = el.scrollHeight + 'px'
-  el.style.opacity = '1'
-}
-function onAfterEnter (el) {
-  el.style.height = 'auto'
-}
-function onLeave (el) {
-  el.style.height = el.scrollHeight + 'px'
-  void el.offsetHeight
-  el.style.height = '0'
-  el.style.opacity = '0'
+function toggleExpanded() {
+  expanded.value = !expanded.value
 }
 
-// モーダル
-const selected = ref(null)
-function openTask (t) {
-  if (t.done) return
-  selected.value = t
+function openTaskDetail(task) {
+  if (task.done) return
+  if (task.useUnlockSheet) {
+    unlockFeature.value = task.unlockFeature || 'general'
+    unlockSheetOpen.value = true
+    return
+  }
+  selectedTask.value = task
+  detailSheetOpen.value = true
 }
-function closeTask () { selected.value = null }
-function goTask () {
-  if (!selected.value) return
-  const to = selected.value.to
-  closeTask()
-  router.push(to)
+
+function handleNextCta() {
+  const task = nextActionTask.value
+  if (!task) return
+  if (task.useUnlockSheet && identifyStatus.value === IDENTIFY_STATUS.PENDING) {
+    unlockFeature.value = task.unlockFeature || 'general'
+    unlockSheetOpen.value = true
+    return
+  }
+  router.push(task.to)
+}
+
+function goSelectedTask() {
+  const to = selectedTask.value?.to
+  detailSheetOpen.value = false
+  if (to) router.push(to)
 }
 </script>
 
 <template>
-  <div class="profile-checklist">
-    <!-- 進捗ヘッダー（アコーディオントリガー） -->
-    <button type="button" class="checklist-header" :aria-expanded="expanded" @click="toggle">
-      <div class="ring-wrap">
-        <svg viewBox="0 0 64 64" class="ring">
-          <circle cx="32" cy="32" :r="RADIUS" class="ring-bg" />
-          <circle
-            cx="32" cy="32" :r="RADIUS"
-            class="ring-fg"
-            :stroke-dasharray="CIRCUM"
-            :stroke-dashoffset="dashOffset"
-            transform="rotate(-90 32 32)"
-          />
-        </svg>
-        <div class="ring-text">
-          <div class="ring-percent">{{ percent }}<small>%</small></div>
-        </div>
-      </div>
-      <div class="header-text">
-        <div class="fw-bold">利用ガイド</div>
-        <div class="small text-muted">
-          <template v-if="doneCount === totalCount">すべて確認済み</template>
-          <template v-else>残り <strong>{{ totalCount - doneCount }}</strong> 項目</template>
-        </div>
-      </div>
-      <IconChevronDown :size="20" class="header-chevron" :class="{ open: expanded }" />
-    </button>
+  <section class="pc-card" :class="{ 'is-complete': isAllDone }" aria-label="プロフィール進捗">
+    <!-- 100% 完了時：静かで控えめな完了ステート -->
+    <template v-if="isAllDone">
+      <button
+        type="button"
+        class="pc-complete-row"
+        :aria-expanded="expanded"
+        @click="toggleExpanded"
+      >
+        <IconCircleCheckFilled :size="20" class="pc-complete-icon" aria-hidden="true" />
+        <span class="pc-complete-text">{{ progressHeading }}</span>
+        <span class="pc-complete-meta tabular-nums">{{ doneCount }}/{{ totalCount }}</span>
+        <IconChevronDown
+          :size="18"
+          :stroke-width="1.75"
+          class="pc-chevron"
+          :class="{ 'is-open': expanded }"
+          aria-hidden="true"
+        />
+      </button>
+    </template>
 
-    <!-- TODOリスト（アコーディオン展開） -->
-    <Transition
-      name="accordion"
-      @enter="onEnter"
-      @after-enter="onAfterEnter"
-      @leave="onLeave"
-    >
-    <ul v-show="expanded" class="task-list">
-      <li v-for="t in tasks" :key="t.key">
-        <button type="button" class="task-item" :class="{ done: t.done }" :disabled="t.done" @click="openTask(t)">
-          <div class="task-icon">
-            <IconCheck v-if="t.done" :size="18" />
-            <component v-else :is="t.icon" :size="18" />
+    <!-- 未完了時：コンパクト進捗バー（8px）＋ 明確な次アクションCTA 1つ -->
+    <template v-else>
+      <div class="pc-head">
+        <div class="pc-head-main">
+          <div class="pc-title-row">
+            <h2 class="pc-title">{{ progressHeading }}</h2>
+            <span class="pc-percent tabular-nums">{{ percent }}%</span>
           </div>
-          <div class="task-title">
-            <div>{{ t.title }}</div>
-            <div class="task-sub small text-muted">{{ t.sub }}</div>
+
+          <div
+            class="pc-bar"
+            role="progressbar"
+            :aria-valuenow="percent"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            :aria-label="`プロフィール進捗 ${percent}%`"
+          >
+            <div class="pc-bar-fill" :style="progressBarStyle" />
           </div>
-          <IconChevronRight v-if="!t.done" :size="18" class="task-chevron" />
+        </div>
+
+        <button
+          type="button"
+          class="pc-toggle-btn"
+          :aria-expanded="expanded"
+          :aria-label="expanded ? 'ステップ一覧を閉じる' : 'ステップ一覧を開く'"
+          @click="toggleExpanded"
+        >
+          <IconChevronDown
+            :size="20"
+            :stroke-width="1.75"
+            class="pc-chevron"
+            :class="{ 'is-open': expanded }"
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+
+      <!-- 単一の次アクションCTA -->
+      <div v-if="nextActionTask" class="pc-next">
+        <p class="pc-next-sub">{{ nextActionTask.sub }}</p>
+        <button
+          type="button"
+          class="pc-next-cta"
+          :class="{ 'is-tonal': !nextActionTask.actionable }"
+          @click="handleNextCta"
+        >
+          <span>{{ nextActionTask.ctaLabel }}</span>
+          <IconChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
+        </button>
+      </div>
+    </template>
+
+    <!-- 全ステップ展開リスト -->
+    <ul v-show="expanded" class="pc-list">
+      <li v-for="t in tasks" :key="t.key" class="pc-list-li">
+        <button
+          type="button"
+          class="pc-item"
+          :class="{ 'is-done': t.done }"
+          :disabled="t.done"
+          @click="openTaskDetail(t)"
+        >
+          <span
+            class="pc-item-icon"
+            :class="{
+              'is-done': t.done,
+              'is-warning': !t.done && t.statusTone === 'warning',
+              'is-danger': !t.done && t.statusTone === 'danger',
+            }"
+            aria-hidden="true"
+          >
+            <IconCheck v-if="t.done" :size="16" :stroke-width="2.25" />
+            <component :is="t.icon" v-else :size="18" :stroke-width="1.75" />
+          </span>
+
+          <span class="pc-item-body">
+            <span class="pc-item-title-line">
+              <span class="pc-item-title">{{ t.title }}</span>
+              <span
+                v-if="t.statusLabel && !t.done"
+                class="pc-status-pill"
+                :class="`pc-status-pill--${t.statusTone}`"
+              >
+                {{ t.statusLabel }}
+              </span>
+            </span>
+            <span class="pc-item-sub">{{ t.sub }}</span>
+          </span>
+
+          <IconChevronRight
+            v-if="!t.done"
+            :size="18"
+            :stroke-width="1.75"
+            class="pc-item-chevron"
+            aria-hidden="true"
+          />
         </button>
       </li>
     </ul>
-    </Transition>
 
-    <!-- 詳細モーダル -->
-    <div v-if="selected" class="task-modal-backdrop" @click.self="closeTask">
-      <div class="task-modal">
-        <button type="button" class="btn-close-x" @click="closeTask" aria-label="閉じる">×</button>
-        <div class="task-modal-icon">
-        <component :is="selected.icon" :size="40" />
+    <!-- 詳細ボトムシート（プロフィール・LCIQ・プラス・プラン用） -->
+    <BottomSheet
+      v-model="detailSheetOpen"
+      :title="selectedTask?.title || ''"
+      close-label="詳細を閉じる"
+    >
+      <div v-if="selectedTask" class="pc-sheet">
+        <div class="pc-sheet-icon" aria-hidden="true">
+          <component :is="selectedTask.icon" :size="28" :stroke-width="1.75" />
+        </div>
+        <p class="pc-sheet-desc">{{ selectedTask.detail }}</p>
+        <div class="pc-sheet-actions">
+          <button type="button" class="pc-sheet-cta" @click="goSelectedTask">
+            {{ selectedTask.ctaLabel }}
+          </button>
+          <button type="button" class="pc-sheet-later" @click="detailSheetOpen = false">
+            あとで
+          </button>
+        </div>
       </div>
-        <h3 class="fw-bold fs-4 mb-2">{{ selected.title }}</h3>
-        <p class="text-muted small mb-4">{{ selected.detail }}</p>
-        <button type="button" class="btn btn-primary w-100" @click="goTask">
-          {{ selected.ctaLabel }}
-        </button>
-      </div>
-    </div>
-  </div>
+    </BottomSheet>
+
+    <!-- 本人確認アンロック案内ボトムシート -->
+    <UnlockSheet
+      v-model="unlockSheetOpen"
+      :me="props.me"
+      :verifications="props.verifications"
+      :feature="unlockFeature"
+    />
+  </section>
 </template>
 
-<style scoped lang="scss">
-.profile-checklist {
-  padding: 0;
-}
-
-/* ヘッダー（進捗リング・アコーディオントリガー） */
-.checklist-header {
+<style scoped>
+.pc-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-4);
   display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 4px;
-  width: 100%;
-  background: none;
-  border: none;
-  text-align: left;
-  cursor: pointer;
-}
-.header-chevron {
-  color: #adb5bd;
-  flex-shrink: 0;
-  transition: transform 0.25s ease;
-}
-.header-chevron.open { transform: rotate(180deg); }
-.ring-wrap {
-  position: relative;
-  width: 64px;
-  height: 64px;
-  flex-shrink: 0;
-}
-.ring {
-  width: 100%;
-  height: 100%;
-}
-.ring-bg {
-  fill: none;
-  stroke: #e9ecef;
-  stroke-width: 6;
-}
-.ring-fg {
-  fill: none;
-  stroke: var(--bs-primary, #0d6efd);
-  stroke-width: 6;
-  stroke-linecap: round;
-  transition: stroke-dashoffset 0.6s ease;
-}
-.ring-text {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.ring-percent {
-  font-size: 1.05rem;
-  font-weight: 700;
-  small { font-size: 0.65rem; font-weight: 600; margin-left: 1px; }
-}
-.header-text { flex: 1; min-width: 0; }
-
-/* TODOリスト */
-.task-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
-/* アコーディオン slide */
-.accordion-enter-active,
-.accordion-leave-active {
-  transition: height 0.35s cubic-bezier(0.25, 0.8, 0.3, 1),
-              opacity 0.25s ease;
-  overflow: hidden;
+.pc-card.is-complete {
+  padding: var(--space-2) var(--space-3);
+  gap: var(--space-2);
 }
 
-/* タスク行を順番にフェードイン */
-.task-item {
-  animation: none;
-}
-.accordion-enter-active .task-item {
-  opacity: 0;
-  transform: translateY(-4px);
-  animation: task-in 0.35s ease forwards;
-}
-@for $i from 1 through 8 {
-  .accordion-enter-active .task-item:nth-child(#{$i}) {
-    animation-delay: #{0.05 + $i * 0.04}s;
-  }
-}
-@keyframes task-in {
-  to { opacity: 1; transform: translateY(0); }
-}
-.task-item {
+/* ── 完了時の控えめな1行ステート ── */
+.pc-complete-row {
   width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-1);
   border: 0;
   background: transparent;
-  text-align: left;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 14px 4px;
-  border-top: 1px solid #f0f0f0;
-  cursor: pointer;
-  transition: background 0.15s;
+  gap: var(--space-2);
+  text-align: left;
+  color: var(--text-secondary);
+  user-select: none;
 }
-.task-item:hover { background: #fafafa; }
-.task-item.done {
-  cursor: default;
-  .task-title { color: #adb5bd; text-decoration: line-through; }
-}
-.task-icon {
-  width: 36px; height: 36px;
-  border-radius: 50%;
-  background: #f5f5f5;
-  color: #495057;
-  display: flex; align-items: center; justify-content: center;
+
+.pc-complete-icon {
+  color: var(--status-success);
   flex-shrink: 0;
 }
-.task-item.done .task-icon {
-  background: var(--bs-primary, #0d6efd);
-  color: #fff;
-}
-.task-sub { line-height: 1.2; margin-top: 1px; }
-.task-item.done .task-sub { color: #ced4da !important; }
-.task-title {
-  flex: 1;
-  font-size: 0.95rem;
-  font-weight: 500;
-}
-.task-chevron { color: #ced4da; flex-shrink: 0; }
 
-/* モーダル */
-.task-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.6);
-  z-index: 2000;
+.pc-complete-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.pc-complete-meta {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+/* ── 進捗ヘッダー＋6〜8pxバー ── */
+.pc-head {
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 16px;
+  gap: var(--space-2);
 }
-.task-modal {
-  position: relative;
-  background: #fff;
-  border-radius: 20px;
-  padding: 32px 24px 24px;
+
+.pc-head-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pc-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.pc-title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.pc-percent {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--brand-primary);
+  flex-shrink: 0;
+}
+
+.pc-bar {
   width: 100%;
-  max-width: 380px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.pc-bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--brand-primary);
+  transition: width var(--dur-base) var(--ease-standard);
+}
+
+.pc-toggle-btn {
+  width: var(--tap-min);
+  height: var(--tap-min);
+  margin-right: calc(var(--space-2) * -1);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background-color var(--dur-fast) var(--ease-standard),
+              color var(--dur-fast) var(--ease-standard);
+}
+
+.pc-toggle-btn:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.pc-chevron {
+  transition: transform var(--dur-base) var(--ease-standard);
+}
+
+.pc-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+/* ── 単一の次アクションCTA ── */
+.pc-next {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pc-next-sub {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.pc-next-cta {
+  width: 100%;
+  min-height: var(--cta-h);
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--brand-primary);
+  color: var(--text-inverse);
+  font-size: var(--text-md);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+
+.pc-next-cta:hover {
+  background: var(--brand-primary-hover);
+}
+
+.pc-next-cta.is-tonal {
+  background: var(--brand-primary-soft);
+  color: var(--brand-primary);
+}
+
+.pc-next-cta.is-tonal:hover {
+  background: var(--bg-tint);
+}
+
+/* ── 展開リスト ── */
+.pc-list {
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pc-list-li + .pc-list-li {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.pc-item {
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-3) var(--space-1);
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+
+.pc-item:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.pc-item.is-done {
+  cursor: default;
+}
+
+.pc-item-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pc-item-icon.is-done {
+  background: var(--status-success-soft);
+  color: var(--status-success);
+}
+
+.pc-item-icon.is-warning {
+  background: var(--status-warning-soft);
+  color: var(--status-warning);
+}
+
+.pc-item-icon.is-danger {
+  background: var(--status-danger-soft);
+  color: var(--status-danger);
+}
+
+.pc-item-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pc-item-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.pc-item-title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.pc-item.is-done .pc-item-title {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.pc-item-sub {
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.pc-item.is-done .pc-item-sub {
+  color: var(--text-muted);
+}
+
+.pc-status-pill {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.pc-status-pill--warning {
+  background: var(--status-warning-soft);
+  color: var(--status-warning);
+}
+
+.pc-status-pill--danger {
+  background: var(--status-danger-soft);
+  color: var(--status-danger);
+}
+
+.pc-item-chevron {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+/* ── 詳細ボトムシート内コンテンツ ── */
+.pc-sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
-  box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+  padding-top: var(--space-2);
 }
-.task-modal-icon {
-  width: 72px; height: 72px;
-  border-radius: 50%;
-  background: #f5f5f5;
-  color: var(--bs-primary, #0d6efd);
-  display: flex; align-items: center; justify-content: center;
-  margin: 0 auto 12px;
+
+.pc-sheet-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-primary-soft);
+  color: var(--brand-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: var(--space-3);
 }
-.btn-close-x {
-  position: absolute;
-  top: 8px; right: 12px;
-  background: none;
-  border: none;
-  font-size: 1.5rem;
-  line-height: 1;
-  color: #adb5bd;
-  cursor: pointer;
+
+.pc-sheet-desc {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+
+.pc-sheet-actions {
+  width: 100%;
+  margin-top: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pc-sheet-cta {
+  width: 100%;
+  min-height: var(--cta-h);
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--brand-primary);
+  color: var(--text-inverse);
+  font-size: var(--text-md);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+
+.pc-sheet-cta:hover {
+  background: var(--brand-primary-hover);
+}
+
+.pc-sheet-later {
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.pc-sheet-later:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
 }
 </style>

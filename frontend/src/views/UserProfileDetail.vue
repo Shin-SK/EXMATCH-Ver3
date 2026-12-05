@@ -1,259 +1,579 @@
 <!-- src/views/UserProfileDetail.vue -->
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import Avatar from '@/components/Avatar.vue'
-import ProfileCard from '@/components/ProfileCard.vue'
 import {
-  fetchProfile, fetchMatches, fetchLikesSent,
-  likeUser, toggleBlock, createReport, touchFootprint
+  IconAlertTriangle,
+  IconCheck,
+  IconChevronLeft,
+  IconCircleCheck,
+  IconDots,
+  IconHeart,
+  IconLoader2,
+  IconLock,
+  IconMessageCircle,
+  IconSparkles,
+  IconUserCheck,
+  IconUserX,
+} from '@tabler/icons-vue'
+import BottomSheet from '@/components/BottomSheet.vue'
+import ConfirmSheet from '@/components/ConfirmSheet.vue'
+import ProfileCard from '@/components/ProfileCard.vue'
+import StateFeedback from '@/components/StateFeedback.vue'
+import UnlockSheet from '@/components/UnlockSheet.vue'
+import {
+  createReport,
+  fetchLikesSent,
+  fetchMatches,
+  fetchProfile,
+  likeUser,
+  toggleBlock,
+  touchFootprint,
 } from '@/api'
-import { IconAlertTriangle, IconUserCheck, IconUserX } from '@tabler/icons-vue'
+import { useUser } from '@/stores/useUser'
+import { useUnlockState } from '@/utils/unlockStage'
 
 const route = useRoute()
 const router = useRouter()
+const userStore = useUser()
+const unlockState = useUnlockState(() => userStore.me)
+
 const uid = ref(String(route.params.uid))
 
 const loading = ref(true)
 const err = ref('')
-const actionError = ref('')
-const reportComplete = ref(false)
-const sendingReport = ref(false)
+const notFound = ref(false)
 const prof = ref(null)
 
 const isMatched = ref(false)
-const isLiked   = ref(false)
+const isLiked = ref(false)
 const isBlocked = ref(false)
-const sendingLike  = ref(false)
+const sendingLike = ref(false)
 const sendingBlock = ref(false)
 
-const report = ref({ reason:'abuse', comment:'', anonymous:false })
+/* ── シート制御 ── */
+const actionsSheetOpen = ref(false)
+const reportSheetOpen = ref(false)
+const blockConfirmOpen = ref(false)
+const unlockSheetOpen = ref(false)
+const unlockFeature = ref('photo')
+
+const noticeSheet = reactive({
+  open: false,
+  title: '',
+  message: '',
+  tone: 'danger',
+})
+
+function showNotice(title, message = '', tone = 'danger') {
+  noticeSheet.title = title
+  noticeSheet.message = message
+  noticeSheet.tone = tone
+  noticeSheet.open = true
+}
+
+function openUnlock(feature = 'photo') {
+  unlockFeature.value = feature
+  unlockSheetOpen.value = true
+}
+
+/* ── 通報フォーム ── */
+const report = reactive({ reason: 'abuse', comment: '', anonymous: false })
+const reportComplete = ref(false)
+const sendingReport = ref(false)
+const reportError = ref('')
+
 const REASONS = [
-  { val:'abuse',  label:'暴言・ハラスメント' },
-  { val:'spam',   label:'スパム行為' },
-  { val:'scam',   label:'詐欺・金銭要求' },
-  { val:'harass', label:'ストーカー・しつこい連絡' },
-  { val:'illegal',label:'違法・不適切コンテンツ' },
+  { val: 'abuse', label: '暴言・ハラスメント' },
+  { val: 'spam', label: 'スパム行為' },
+  { val: 'scam', label: '詐欺・金銭要求' },
+  { val: 'harass', label: 'ストーカー・しつこい連絡' },
+  { val: 'illegal', label: '違法・不適切コンテンツ' },
 ]
 
-async function checkMatched(userId){
+/* ── 表示用算出プロパティ ── */
+const isSelf = computed(() => {
+  const myId = userStore.me?.id
+  const targetId = prof.value?.id
+  return myId != null && targetId != null && Number(myId) === Number(targetId)
+})
+
+const hasCompatScore = computed(
+  () => prof.value?.compat_score !== null && prof.value?.compat_score !== undefined,
+)
+
+const hasPartnerLciq = computed(
+  () => prof.value?.lciq_score !== null && prof.value?.lciq_score !== undefined,
+)
+
+const hasMyLciq = computed(
+  () => userStore.me?.lciq_score !== null && userStore.me?.lciq_score !== undefined,
+)
+
+const compatSummaryText = computed(() => {
+  const score = Number(prof.value?.compat_score ?? 0)
+  if (score >= 80) return '価値観のバランスがとても合いやすい相性です'
+  if (score >= 60) return '会話を通して自然に距離を縮めやすい相性です'
+  return 'お互いの違いを楽しみながら関係を築ける相性です'
+})
+
+const compatBarVars = computed(() => {
+  const raw = Number(prof.value?.compat_score ?? 0)
+  const clamped = Math.max(0, Math.min(100, raw))
+  return { '--bar-pct': `${clamped}%` }
+})
+
+const compatReasons = computed(() =>
+  Array.isArray(prof.value?.compat_reasons) ? prof.value.compat_reasons.slice(0, 3) : [],
+)
+
+const basicProfileRows = computed(() => {
+  const u = prof.value
+  if (!u) return []
+  const genderMap = { male: '男性', female: '女性' }
+  const rows = [
+    { label: '年齢', value: u.age != null && u.age !== '' ? `${u.age}歳` : '', numeric: true },
+    { label: '居住地', value: u.main_area || '', numeric: false },
+    { label: '性別', value: genderMap[u.gender] || '', numeric: false },
+    { label: '血液型', value: u.blood_type ? `${u.blood_type}型` : '', numeric: false },
+    {
+      label: 'LCIQスコア',
+      value: u.lciq_score != null && u.lciq_score !== '' ? `${u.lciq_score}点` : '',
+      numeric: true,
+    },
+    {
+      label: '本人確認',
+      value: u.verification_badge ? '確認済み' : '',
+      numeric: false,
+    },
+  ]
+  return rows.filter((r) => Boolean(r.value))
+})
+
+const plusProfileItems = computed(() =>
+  Array.isArray(prof.value?.plus_profile) ? prof.value.plus_profile : [],
+)
+
+const showLockedPlusProfile = computed(
+  () => !isSelf.value && !unlockState.value.isVerified && plusProfileItems.value.length === 0,
+)
+
+/* ── API 取得 ── */
+async function checkMatched(userId) {
   const d = await fetchMatches(1, { partner_id: userId })
-  const list = Array.isArray(d) ? d : (d.results || [])
+  const list = Array.isArray(d) ? d : d.results || []
   return list.length > 0
 }
 
-async function checkLiked(userId){
+async function checkLiked(userId) {
   const d = await fetchLikesSent(1, { to_user_id: userId })
-  const list = Array.isArray(d) ? d : (d.results || [])
+  const list = Array.isArray(d) ? d : d.results || []
   return list.length > 0
 }
 
-async function load(){
+async function load() {
   loading.value = true
   err.value = ''
-  actionError.value = ''
+  notFound.value = false
   reportComplete.value = false
-  try{
-    const [p] = await Promise.all([ fetchProfile(uid.value) ])
+  reportError.value = ''
+  try {
+    const p = await fetchProfile(uid.value)
     prof.value = p
-    touchFootprint(uid.value).catch(()=>{})
-    ;[isMatched.value, isLiked.value] = await Promise.all([
-      checkMatched(uid.value),
-      checkLiked(uid.value),
+    touchFootprint(uid.value).catch(() => {})
+    const [matched, liked] = await Promise.all([
+      checkMatched(uid.value).catch(() => false),
+      checkLiked(uid.value).catch(() => false),
     ])
-  }catch(e){
-    err.value = e?.response?.status === 404 ? 'このプロフィールは表示できません。' : '読み込みに失敗しました。'
-    console.error('[UserProfileDetail]', e?.response?.status, e?.response?.data || e)
-  }finally{
+    isMatched.value = matched
+    isLiked.value = liked
+  } catch (e) {
+    if (e?.response?.status === 404) {
+      notFound.value = true
+      err.value = 'このプロフィールは現在表示できません。'
+    } else {
+      err.value = 'プロフィールの読み込みに失敗しました。通信環境をご確認のうえ再試行してください。'
+    }
+  } finally {
     loading.value = false
   }
 }
 
-async function doLike(){
+/* ── アクション ── */
+function goBack() {
+  if (window.history.length > 1) {
+    router.back()
+  } else {
+    router.push({ name: 'search' })
+  }
+}
+
+async function doLike() {
   if (sendingLike.value) return
   sendingLike.value = true
-  actionError.value = ''
-  try{
+  try {
     const r = await likeUser(uid.value)
-    if(r?.matched){ router.push(`/chats/${uid.value}`) }
-    else { isLiked.value = true }
-  }catch(e){ actionError.value = e?.response?.data?.detail || '送信に失敗しました。' }
-  finally{ sendingLike.value = false }
+    if (r?.matched) {
+      isMatched.value = true
+      router.push(`/chats/${uid.value}`)
+    } else {
+      isLiked.value = true
+    }
+  } catch (e) {
+    showNotice('いいねを送信できませんでした', e?.response?.data?.detail || 'もう一度お試しください。')
+  } finally {
+    sendingLike.value = false
+  }
 }
 
-function toChat(){ router.push(`/chats/${uid.value}`) }
+function toChat() {
+  router.push(`/chats/${uid.value}`)
+}
 
-async function doToggleBlock(){
+function openReportFromMenu() {
+  actionsSheetOpen.value = false
+  reportError.value = ''
+  reportSheetOpen.value = true
+}
+
+function openBlockFromMenu() {
+  actionsSheetOpen.value = false
+  blockConfirmOpen.value = true
+}
+
+async function confirmToggleBlock() {
   if (sendingBlock.value) return
-  const ok = confirm(isBlocked.value ? 'ブロックを解除しますか？' : 'このユーザーをブロックしますか？')
-  if(!ok) return
   sendingBlock.value = true
-  try{
+  try {
     const r = await toggleBlock(uid.value)
     isBlocked.value = !!r.blocked
-    if (r.blocked) await router.replace({ name: 'blocks' })
-  }catch(e){ actionError.value = e?.response?.data?.detail || 'ブロックできませんでした。' }
-  finally{ sendingBlock.value = false }
+    blockConfirmOpen.value = false
+    if (r.blocked) {
+      await router.replace({ name: 'blocks' })
+    }
+  } catch (e) {
+    blockConfirmOpen.value = false
+    showNotice('操作を完了できませんでした', e?.response?.data?.detail || 'ブロック処理に失敗しました。')
+  } finally {
+    sendingBlock.value = false
+  }
 }
 
-async function submitReport(){
+async function submitReport() {
   if (sendingReport.value || reportComplete.value) return
   sendingReport.value = true
-  actionError.value = ''
+  reportError.value = ''
   try {
-    await createReport(uid.value, report.value.reason, report.value.comment || '', !!report.value.anonymous)
+    await createReport(uid.value, report.reason, report.comment || '', !!report.anonymous)
     reportComplete.value = true
   } catch (e) {
-    actionError.value = e?.response?.data?.detail || '通報を送信できませんでした。'
+    reportError.value = e?.response?.data?.detail || '通報を送信できませんでした。'
   } finally {
     sendingReport.value = false
   }
 }
 
 onMounted(load)
-watch(() => route.params.uid, v => { uid.value = String(v); load() })
+watch(
+  () => route.params.uid,
+  (v) => {
+    uid.value = String(v)
+    load()
+  },
+)
 </script>
 
 <template>
-  <div class="pb-3 profile-detail">
-    <div class="head-set">
-      <h2>PROFILE</h2>
-      <h3>プロフィール</h3>
-    </div>
-    <div v-if="loading" class="text-center py-5">
-      <div class="spinner-border" role="status"></div>
-    </div>
-    <div v-else-if="err" class="alert alert-danger">{{ err }}</div>
+  <div class="profile-detail" :class="{ 'has-action-bar': !loading && !err && prof && !isSelf }">
+    <!-- ページヘッダー -->
+    <header class="pd-header">
+      <button type="button" class="pd-icon-btn" aria-label="戻る" @click="goBack">
+        <IconChevronLeft :size="22" :stroke-width="1.75" aria-hidden="true" />
+      </button>
+      <h1 class="pd-header__title">プロフィール</h1>
+      <button
+        v-if="!loading && !err && prof && !isSelf"
+        type="button"
+        class="pd-icon-btn"
+        aria-label="その他の操作"
+        aria-haspopup="dialog"
+        @click="actionsSheetOpen = true"
+      >
+        <IconDots :size="20" :stroke-width="1.75" aria-hidden="true" />
+      </button>
+      <span v-else class="pd-header__spacer" aria-hidden="true" />
+    </header>
 
-    <template v-else>
-      <ProfileCard :user="prof" />
-      <section v-if="prof?.plus_profile?.length" class="card my-3">
-        <div class="card-body">
-          <h4 class="h6">プラスプロフィール</h4>
-          <dl class="mb-0">
-            <div v-for="field in prof.plus_profile" :key="field.label" class="mb-2">
-              <dt>{{ field.label }}</dt>
-              <dd class="mb-0">{{ field.value }}</dd>
-            </div>
-          </dl>
-        </div>
+    <!-- 状態フィードバック -->
+    <StateFeedback
+      v-if="loading"
+      state="loading"
+      title="プロフィールを読み込んでいます…"
+    />
+
+    <StateFeedback
+      v-else-if="err"
+      state="error"
+      :title="notFound ? '表示できません' : '読み込みに失敗しました'"
+      :message="err"
+      :action-label="notFound ? 'お相手を探すに戻る' : '再試行する'"
+      @action="notFound ? router.push({ name: 'search' }) : load()"
+    />
+
+    <!-- メインコンテンツ -->
+    <template v-else-if="prof">
+      <!-- 1. 写真・基本ヒーロー -->
+      <ProfileCard :user="prof" :show-pairs="false" @unlock="openUnlock('photo')" />
+
+      <!-- 2. 自己紹介カード -->
+      <section class="pd-card" aria-labelledby="pd-bio-heading">
+        <h2 id="pd-bio-heading" class="pd-card__title">自己紹介</h2>
+        <p v-if="prof.bio && prof.bio.trim()" class="pd-bio">{{ prof.bio }}</p>
+        <p v-else class="pd-muted-note">自己紹介はまだ登録されていません。</p>
       </section>
-      <p v-if="actionError" role="alert" class="alert alert-danger">{{ actionError }}</p>
 
-      <!-- アクション -->
-      <div class="actions my-3">
-        <button v-if="isMatched" class="btn btn-primary w-100 message" @click="toChat">
-          メッセージ
-        </button>
-        <p v-else-if="isLiked" class="waiting text-center text-muted m-0 py-2">
-          お相手からの返信をお待ちください…
+      <!-- 3. LCIQ相性レポート（UI_GUIDE §8準拠・信号機カラー不使用） -->
+      <section v-if="!isSelf" class="pd-card pd-lciq" aria-labelledby="pd-lciq-heading">
+        <div class="pd-lciq__head">
+          <div class="pd-lciq__title-wrap">
+            <span class="pd-lciq__pill">
+              <span class="pd-lciq__dot" aria-hidden="true" />
+              LCIQ
+            </span>
+            <h2 id="pd-lciq-heading" class="pd-card__title">相性レポート</h2>
+          </div>
+          <router-link to="/h2lciq" class="pd-lciq__help">LCIQとは</router-link>
+        </div>
+
+        <!-- 第1層：相性スコアあり -->
+        <template v-if="hasCompatScore">
+          <div class="pd-lciq__summary">
+            <div class="pd-lciq__score-row">
+              <span class="pd-lciq__score-label">相性スコア</span>
+              <span class="pd-lciq__score-val tabular-nums">{{ prof.compat_score }}<small>%</small></span>
+            </div>
+            <div class="pd-lciq__bar-track" :style="compatBarVars" aria-hidden="true">
+              <div class="pd-lciq__bar-fill" />
+            </div>
+            <p class="pd-lciq__copy">{{ compatSummaryText }}</p>
+          </div>
+
+          <div v-if="hasPartnerLciq" class="pd-lciq__substat">
+            <span class="pd-lciq__substat-label">お相手のLCIQスコア</span>
+            <span class="pd-lciq__substat-val tabular-nums">{{ prof.lciq_score }}</span>
+          </div>
+
+          <!-- 第3層：会話のきっかけ -->
+          <div v-if="compatReasons.length" class="pd-lciq__reasons">
+            <h3 class="pd-lciq__subhead">会話のきっかけ・相性ポイント</h3>
+            <ul class="pd-lciq__reason-list">
+              <li v-for="reason in compatReasons" :key="reason" class="pd-lciq__reason-item">
+                <IconSparkles :size="16" :stroke-width="1.75" class="pd-lciq__reason-icon" aria-hidden="true" />
+                <span>{{ reason }}</span>
+              </li>
+            </ul>
+          </div>
+        </template>
+
+        <!-- フォールバック：相性スコア未算出（LCIQ単体あり or 未診断） -->
+        <template v-else>
+          <div v-if="hasPartnerLciq" class="pd-lciq__substat">
+            <span class="pd-lciq__substat-label">お相手のLCIQスコア</span>
+            <span class="pd-lciq__substat-val tabular-nums">{{ prof.lciq_score }}</span>
+          </div>
+          <p v-else class="pd-muted-note">お相手はLCIQ未診断です。</p>
+
+          <div v-if="!hasMyLciq" class="pd-lciq__invite">
+            <p class="pd-lciq__invite-text">
+              LCIQ診断を登録すると、お相手との相性ガイドや会話のヒントが表示されます。
+            </p>
+            <router-link to="/h2lciq" class="pd-soft-btn">
+              LCIQ診断について見る
+            </router-link>
+          </div>
+        </template>
+      </section>
+
+      <!-- 4. 基本プロフィール（清潔な定義リスト） -->
+      <section v-if="basicProfileRows.length" class="pd-card" aria-labelledby="pd-basic-heading">
+        <h2 id="pd-basic-heading" class="pd-card__title">基本プロフィール</h2>
+        <dl class="pd-dl">
+          <div v-for="row in basicProfileRows" :key="row.label" class="pd-dl__row">
+            <dt class="pd-dl__term">{{ row.label }}</dt>
+            <dd class="pd-dl__desc" :class="{ 'tabular-nums': row.numeric }">{{ row.value }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <!-- 5. プラスプロフィール（解放済み / 未解放ロック案内） -->
+      <section v-if="plusProfileItems.length" class="pd-card" aria-labelledby="pd-plus-heading">
+        <h2 id="pd-plus-heading" class="pd-card__title">プラスプロフィール</h2>
+        <dl class="pd-dl">
+          <div v-for="field in plusProfileItems" :key="field.label" class="pd-dl__row">
+            <dt class="pd-dl__term">{{ field.label }}</dt>
+            <dd class="pd-dl__desc">{{ field.value }}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section v-else-if="showLockedPlusProfile" class="pd-card pd-plus-locked" aria-labelledby="pd-plus-lock-heading">
+        <div class="pd-plus-locked__head">
+          <h2 id="pd-plus-lock-heading" class="pd-card__title">プラスプロフィール</h2>
+          <span class="pd-plus-locked__badge">
+            <IconLock :size="14" :stroke-width="2" aria-hidden="true" />
+            本人確認で解放
+          </span>
+        </div>
+
+        <div class="pd-plus-locked__masks" aria-hidden="true">
+          <div class="pd-plus-locked__mask-row">
+            <span class="pd-mask-bar pd-mask-bar--label" />
+            <span class="pd-mask-bar pd-mask-bar--val" />
+          </div>
+          <div class="pd-plus-locked__mask-row">
+            <span class="pd-mask-bar pd-mask-bar--label-sm" />
+            <span class="pd-mask-bar pd-mask-bar--val-lg" />
+          </div>
+        </div>
+
+        <p class="pd-plus-locked__copy">
+          本人確認を完了すると、価値観や結婚観などのプラスプロフィールを閲覧できます。
         </p>
-        <button v-else class="btn btn-primary w-100 like d-flex align-items-center justify-content-center gap-2" :disabled="sendingLike" @click="doLike">
-          <IconHeart />{{ sendingLike ? '送信中…' : 'いいね' }}
+        <button type="button" class="pd-soft-btn" @click="openUnlock('plus')">
+          <IconLock :size="16" :stroke-width="1.75" aria-hidden="true" />
+          <span>解放条件を見る</span>
         </button>
-      </div>
-
-      <!-- 通報・ブロック -->
-      <div class="d-flex justify-content-center align-items-center gap-2 mb-2">
-        <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="collapse" data-bs-target="#reportBox" aria-controls="reportBox" aria-expanded="false">
-          <IconAlertTriangle :size="16" /><span class="ms-1">通報</span>
-        </button>
-        <button class="btn btn-outline-secondary btn-sm" :disabled="sendingBlock" @click="doToggleBlock">
-          <IconUserCheck v-if="isBlocked" :size="16" /><IconUserX v-else :size="16" />
-          <span class="ms-1">{{ isBlocked ? 'ブロック解除' : 'ブロック' }}</span>
-        </button>
-      </div>
-
-      <div id="reportBox" class="collapse mt-2">
-        <p v-if="reportComplete" role="status">通報を受け付けました。</p>
-        <form v-else @submit.prevent="submitReport" class="report-form">
-          <div class="mb-2">
-            <label for="report-reason" class="form-label fs-6">理由</label>
-            <select id="report-reason" v-model="report.reason" class="form-select" required>
-              <option v-for="r in REASONS" :key="r.val" :value="r.val">{{ r.label }}</option>
-            </select>
-          </div>
-          <div class="mb-2">
-            <label for="report-comment" class="form-label fs-6">詳細（任意）</label>
-            <textarea id="report-comment" v-model="report.comment" class="form-control" rows="2"></textarea>
-          </div>
-          <div class="form-check mb-2">
-            <input id="anon" class="form-check-input" type="checkbox" v-model="report.anonymous">
-            <label class="form-check-label" for="anon">匿名で通報</label>
-          </div>
-          <button type="submit" class="btn btn-secondary btn-sm" :disabled="sendingReport">送信</button>
-        </form>
-      </div>
+      </section>
     </template>
+
+    <!-- 下部固定アクションバー（430pxシェル幅拘束・FooterNav直上に配置） -->
+    <div v-if="!loading && !err && prof && !isSelf" class="pd-action-bar">
+      <div class="pd-action-bar__inner">
+        <button
+          v-if="isMatched"
+          type="button"
+          class="pd-cta pd-cta--primary"
+          @click="toChat"
+        >
+          <IconMessageCircle :size="20" :stroke-width="1.75" aria-hidden="true" />
+          <span>メッセージを送る</span>
+        </button>
+
+        <div v-else-if="isLiked" class="pd-cta pd-cta--waiting" role="status">
+          <IconCheck :size="18" :stroke-width="2" aria-hidden="true" />
+          <span>いいね済み・お返事待ち</span>
+        </div>
+
+        <button
+          v-else
+          type="button"
+          class="pd-cta pd-cta--like"
+          :disabled="sendingLike"
+          @click="doLike"
+        >
+          <IconLoader2 v-if="sendingLike" :size="20" :stroke-width="2" class="pd-spin" aria-hidden="true" />
+          <IconHeart v-else :size="20" :stroke-width="1.75" aria-hidden="true" />
+          <span>{{ sendingLike ? '送信中…' : 'いいね！' }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="pd-more-btn"
+          aria-label="通報・ブロックなどの操作"
+          aria-haspopup="dialog"
+          @click="actionsSheetOpen = true"
+        >
+          <IconDots :size="20" :stroke-width="1.75" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+
+    <!-- その他操作シート -->
+    <BottomSheet v-model="actionsSheetOpen" title="その他の操作">
+      <div class="pd-menu-list">
+        <button type="button" class="pd-menu-item" @click="openReportFromMenu">
+          <IconAlertTriangle :size="20" :stroke-width="1.75" aria-hidden="true" />
+          <span>このユーザーを通報する</span>
+        </button>
+        <button type="button" class="pd-menu-item pd-menu-item--danger" @click="openBlockFromMenu">
+          <IconUserCheck v-if="isBlocked" :size="20" :stroke-width="1.75" aria-hidden="true" />
+          <IconUserX v-else :size="20" :stroke-width="1.75" aria-hidden="true" />
+          <span>{{ isBlocked ? 'ブロックを解除する' : 'このユーザーをブロックする' }}</span>
+        </button>
+      </div>
+    </BottomSheet>
+
+    <!-- 通報ボトムシート -->
+    <BottomSheet v-model="reportSheetOpen" title="ユーザーを通報する">
+      <div v-if="reportComplete" class="pd-report-done" role="status">
+        <div class="pd-report-done__icon" aria-hidden="true">
+          <IconCircleCheck :size="32" :stroke-width="1.75" />
+        </div>
+        <p class="pd-report-done__title">通報を受け付けました</p>
+        <p class="pd-report-done__desc">ご報告ありがとうございます。運営チームにて内容を確認いたします。</p>
+        <button type="button" class="pd-cta pd-cta--primary" @click="reportSheetOpen = false">
+          閉じる
+        </button>
+      </div>
+
+      <form v-else class="pd-report-form" @submit.prevent="submitReport">
+        <p v-if="reportError" class="pd-report-error" role="alert">{{ reportError }}</p>
+
+        <div class="pd-field">
+          <label for="report-reason" class="pd-field__label">通報理由</label>
+          <select id="report-reason" v-model="report.reason" class="form-select" required>
+            <option v-for="r in REASONS" :key="r.val" :value="r.val">{{ r.label }}</option>
+          </select>
+        </div>
+
+        <div class="pd-field">
+          <label for="report-comment" class="pd-field__label">詳細（任意）</label>
+          <textarea
+            id="report-comment"
+            v-model="report.comment"
+            class="form-control"
+            rows="3"
+            placeholder="具体的な状況があればご記入ください"
+          />
+        </div>
+
+        <label class="pd-checkbox-row" for="report-anon">
+          <input id="report-anon" v-model="report.anonymous" type="checkbox" class="pd-checkbox" />
+          <span>匿名で通報する</span>
+        </label>
+
+        <button type="submit" class="pd-cta pd-cta--primary" :disabled="sendingReport">
+          <IconLoader2 v-if="sendingReport" :size="18" :stroke-width="2" class="pd-spin" aria-hidden="true" />
+          <span>{{ sendingReport ? '送信中…' : '通報を送信する' }}</span>
+        </button>
+      </form>
+    </BottomSheet>
+
+    <!-- ブロック確認シート -->
+    <ConfirmSheet
+      v-model="blockConfirmOpen"
+      :title="isBlocked ? 'ブロックを解除しますか？' : 'このユーザーをブロックしますか？'"
+      :message="isBlocked
+        ? '解除すると再びお互いのプロフィールが表示されるようになります。'
+        : 'ブロックするとお互いのプロフィールやメッセージが表示されなくなります。'"
+      :confirm-label="isBlocked ? 'ブロックを解除する' : 'ブロックする'"
+      :tone="isBlocked ? 'primary' : 'danger'"
+      :loading="sendingBlock"
+      :close-on-confirm="false"
+      @confirm="confirmToggleBlock"
+    />
+
+    <!-- 段階的解放シート -->
+    <UnlockSheet v-model="unlockSheetOpen" :feature="unlockFeature" />
+
+    <!-- エラー通知シート -->
+    <ConfirmSheet
+      v-model="noticeSheet.open"
+      mode="alert"
+      :tone="noticeSheet.tone"
+      :title="noticeSheet.title"
+      :message="noticeSheet.message"
+      confirm-label="閉じる"
+    />
   </div>
 </template>
-
-<style scoped>
-.profile-photos {
-  margin-left: calc(50% - 50vw);
-  margin-right: calc(50% - 50vw);
-  width: 100vw;
-  overflow: hidden;
-}
-.profile-photo-slide {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 4/5;
-  overflow: hidden;
-  background: #111;
-}
-.profile-photo-slide img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-.photo-overlay {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to bottom, rgba(0,0,0,0) 55%, rgba(0,0,0,0.7) 100%);
-  pointer-events: none;
-}
-.photo-name-area {
-  position: absolute;
-  left: 20px;
-  right: 20px;
-  bottom: 24px;
-  color: #fff;
-  text-shadow: 0 2px 8px rgba(0,0,0,0.4);
-  pointer-events: none;
-}
-.photo-name {
-  font-size: 1.6rem;
-  font-weight: 700;
-  line-height: 1.2;
-}
-.photo-area {
-  font-size: 0.9rem;
-  opacity: 0.95;
-  margin-top: 4px;
-}
-.profile-photos :deep(.splide__pagination) {
-  bottom: auto;
-  top: 12px;
-  left: 12px;
-  right: 12px;
-  padding: 0;
-  display: flex;
-  gap: 4px;
-}
-.profile-photos :deep(.splide__pagination__page) {
-  flex: 1;
-  height: 3px;
-  width: auto;
-  margin: 0;
-  border-radius: 2px;
-  background: rgba(255,255,255,0.4);
-  opacity: 1;
-  transform: none;
-}
-.profile-photos :deep(.splide__pagination__page.is-active) {
-  background: #fff;
-  transform: none;
-}
-</style>

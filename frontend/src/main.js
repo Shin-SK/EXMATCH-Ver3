@@ -11,14 +11,11 @@ import { createPinia } from 'pinia'
 import Avatar from '@/components/Avatar.vue'
 import pickAvatar from '@/utils/pickAvatar'
 
-import 'flatpickr/dist/flatpickr.min.css'
-
 // tabler
 import { IconMapPin, IconHeart, IconLocation, IconSearch, IconHome, IconMessages, IconMenu2, IconSend, IconClock, IconChevronRight, IconUpload,IconZoomCheck, IconBrandTinder, IconPaw, IconMail, IconConfetti, IconProgressHelp ,IconChevronDown } from '@tabler/icons-vue'
 
-import '@/styles/bootstrap.scss'  
-import 'bootstrap/dist/js/bootstrap.bundle.min.js'
-import '@/styles/main.scss' 
+import '@/styles/bootstrap.scss'
+import '@/styles/main.scss'
 
 
 const app = createApp(App)

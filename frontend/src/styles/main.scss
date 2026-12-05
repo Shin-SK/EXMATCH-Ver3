@@ -1,26 +1,19 @@
 // [1] グローバル読み込み（トークン最優先）
 
 @use "global/tokens";
-@use "global/global" as *;
+@use "global/global";
 @use "global/reset";
 @use "global/override";
 
-// [2] パーツやページSCSS読み込み
+// [2] パーツ・ページSCSS読み込み
 
 @use "parts/layout";
-@use "parts/header";
 @use "parts/footer";
-@use "parts/avatar";
 
 @use "pages/home";
-// @use "pages/price";
-@use "pages/base";
 @use "pages/form";
 @use "pages/search";
 @use "pages/mypage";
-@use "pages/registration";
-@use "pages/edit";
-@use "pages/feed";
 @use "pages/auth";
 @use "pages/profile-detail";
 @use "pages/mini-list";
@@ -29,11 +22,8 @@
 @use "pages/chat";
 @use "pages/plan";
 @use "pages/onboarding";
-@use "pages/account";
 @use "pages/contact";
 @use "pages/h2lciq";
-
-@use "parts/custom";
 
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid currentColor;

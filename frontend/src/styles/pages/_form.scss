@@ -1,277 +1,131 @@
-@use "../global/global" as *;
+// frontend/src/styles/pages/_form.scss
+// Shared form ergonomics & legacy class compatibility — semantic tokens only (UI_GUIDE §5.5)
 
-$formBg: #f2f2f2;
-.form{
-    margin-bottom: 80px;
-    &__wrap{
-        .area{
-            margin-bottom: 24px;
-            label{
-                &.title{
-                    padding: 8px;
-                    padding-left: 0;
-                    font-weight: bold;
-                    display: block;
-                }
-                &.required{
-                    &::after{
-                        content: '*';
-                        color: red;
-                        margin-left: 4px;
-                    }
-                }
-            }
-            input{
-                &[type="text"], &[type="email"], &[type="number"], &[type="password"], &[type="tel"], &[type="url"] {
-                    width: 100%;
-                    border: unset;
-                    background-color: $formBg;
-                    padding: 16px;
-                }
-                &::placeholder {
-                    color: #999; /* プレースホルダーのテキストカラー */
-                }
-            }
-            select{
-                border: none;
-                width: 100%;
-                background-color: #f8f8f8;
-                padding: 16px;
-                appearance: none; /* デフォルトの矢印を非表示 */
-                -webkit-appearance: none; /* Safari用 */
-                background-image: url('/img/arrow.svg'); /* カスタム矢印画像 */
-                background-repeat: no-repeat;
-                background-position: right 10px center;
-                background-size: 12px;
-                padding-right: 30px; /* 矢印とテキストが重ならないよう余白を調整 */
-                option{
-                    &:first-child {
-                        color: #999;
-                    }
-                }
-            }
-            textarea{
-                width: 100%;
-                width: 100%;
-                border: unset;
-                background-color: $formBg;
-                padding: 16px;
-                &.large{
-                    height: 300px;
-                }
-            }
+.form {
+  margin-bottom: var(--space-8);
 
-            .media{
-                &__wrap{
-                    @include flex();
-                    justify-content: flex-start;
-                    gap: 16px;
-                    margin-bottom: 16px;
-                    label{
-                        background-color: orange;
-                        padding: 8px 16px;
-                        color: white;
-                        border-radius: 8px;
-                        @include flex();
-                        &:hover{
-                            cursor:pointer;
-                        }
-                    }
-                    button{
-                        width: auto;
-                        color: white;
-                        background-color: gray;
-                        padding: 8px 16px;
-                        border-radius: 8px;
-                    }
-                }
+  &__wrap {
+    .area {
+      margin-bottom: var(--space-5);
 
+      label {
+        &.title {
+          padding: var(--space-2) 0;
+          font-size: var(--text-sm);
+          font-weight: 600;
+          color: var(--text-secondary);
+          display: block;
+        }
 
-            }
+        &.required::after {
+          content: "*";
+          color: var(--status-danger);
+          margin-left: var(--space-1);
+        }
+      }
 
-            &.btnArea{
-                margin-top: 40px;
-                @include flex();
-                gap: 16px;
-                button{
-                    &[type="submit"]{
-                        padding: 8px;
-                        color: white;
-                        font-weight: bold;
-                    }
-                }
-                input{
-                    &[type="reset"]{
-                        @include flex();
-                        background-color: unset;
-                        border: unset;
-                        border-bottom: 1px gray solid;
-                        text-align: center;
-                        @include fs(10);
-                        margin: 0 auto;
-                        margin-top: 8px;
-                    }
-                }
-                .back{
-                    background-color: gray;
-                }
-            }
-            .caution{
-                @include fs(10);
-                margin-top: 4px;
-            }
-        }//area
-        .radio {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-            gap: 16px;
-            &__wrap {
-              input[type="radio"] {
-                display: none;
-              }
-          
-              &--label {
-                @include flex();
-                padding: 8px 16px;
-                cursor: pointer;
-                background-color: $formBg;
-                border-radius: 8px;
-                transition: background-color 0.3s, color 0.3s;
-                &:hover {
-                  background-color: #eaeaea;
-                }
-              }
-          
-              input[type="radio"]:checked + .radio__wrap--label {
-                background-color: $mc;
-                color: white;
-              }
-            }
-        }//.radio
-    }//form__wrap
-}//form
-
-
-
-.filter{
-    &__wrap{
-        margin-bottom: 40px;
-    }
-    input[type="text"]{
+      input[type="text"],
+      input[type="email"],
+      input[type="number"],
+      input[type="password"],
+      input[type="tel"],
+      input[type="url"],
+      textarea,
+      select {
         width: 100%;
-        background-color: #f5f5f5;
-        padding: 8px;
-    }
-    .button-area{
-        @include flex();
-        gap: 40px;
-        button{
-            padding: 4px;
-            color: white;
-        }
-    }
-    h2{
-        font-weight: bold;
-        text-align: center;
-        border-bottom: 1px $mc solid;
-        padding-bottom: 8px;
-        @include flex();
-        gap: 8px;
-        cursor: pointer;
-    }
-    .radius{
-        .head{
-            label{
-                font-weight: bold;
-                text-align: center;
-                padding-bottom: 8px;
-                @include flex();
-                gap: 8px;
-            }
-        }
-        .field{
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 16px;
-            flex-wrap: wrap;
-            background-color: $lb;
-            padding: 40px 0px;
-            > div:first-child {
-                    display: none;   /* 先頭 (= 空ラベル) を消す */
-            }
-            label{
-                @include flex();
-                padding: 8px 24px;
-                transition: background .2s, color .2s;
-                cursor: pointer;
-                position: relative;
-                background-color: white;
-                &:has(> input:checked) {
-                    background: $mc;      /* 好きな色へ */
-                    color: #fff;
-                    border-color: $mc;
-                }
-                input{
-                    position: absolute;
-                    opacity: 0;
-                }
-            }
+        min-height: var(--tap-min);
+        font-size: var(--text-base);
+        color: var(--text-primary);
+        background-color: var(--bg-subtle);
+        border: 1px solid var(--border-default);
+        border-radius: var(--radius-sm);
+        padding: var(--space-2) var(--space-3);
+
+        &::placeholder {
+          color: var(--text-muted);
         }
 
-    }
-    .profile, .detail{
-        margin-bottom: 40px;
-    }
-}   
+        &:focus {
+          outline: none;
+          background-color: var(--bg-surface);
+          border-color: var(--brand-primary);
+          box-shadow: 0 0 0 3px var(--brand-primary-soft);
+        }
+      }
 
-.items{
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-    padding: 40px 16px;
-    background-color: $lb;
-    margin-bottom: 40px;
-    .item{
-        .head{
-            font-weight: bold;
-            padding-bottom: 8px;
-        }
-        .field{
-            display: flex;
-            gap: 16px;
-            flex-wrap: wrap;
-            > div:has(input[type="radio"]):first-child {
-                    display: none;   /* 先頭 (= 空ラベル) を消す */
-            }
-            label:has(input[type="radio"]),label:has(input[type="checkbox"]){
-                    @include flex();
-                    padding: 4px 24px;
-                    background-color: white;
-                    transition: background .2s, color .2s;
-                    cursor: pointer;
-                    position: relative;
-                input[type="radio"],input[type="checkbox"]{
-                    position: absolute;
-                    top: 0;
-                    left: 0;
-                    opacity: 0;
-                }
-                &:has(> input:checked) {
-                    background: $mc;      /* 好きな色へ */
-                    color: #fff;
-                    border-color: $mc;
-                }
-            }
-        }
-        input[type="text"]{
-            border: unset;
-            background-color: white;
-        }
-    }
-}
+      textarea.large {
+        min-height: 200px;
+      }
 
-.epmty{
-    height: 50vh;
-    @include flex();
+      .caution {
+        font-size: var(--text-xs);
+        color: var(--text-muted);
+        margin-top: var(--space-1);
+      }
+
+      &.btnArea {
+        margin-top: var(--space-6);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-3);
+
+        button[type="submit"] {
+          min-height: var(--cta-h);
+          padding: var(--space-3) var(--space-5);
+          border-radius: var(--radius-pill);
+          background-color: var(--brand-primary);
+          color: var(--text-inverse);
+          font-size: var(--text-md);
+          font-weight: 600;
+        }
+
+        .back {
+          min-height: var(--tap-min);
+          padding: var(--space-2) var(--space-4);
+          border-radius: var(--radius-pill);
+          border: 1px solid var(--border-default);
+          background-color: var(--bg-surface);
+          color: var(--text-primary);
+        }
+      }
+    }
+
+    .radio {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: var(--space-3);
+
+      &__wrap {
+        input[type="radio"] {
+          display: none;
+        }
+
+        &--label {
+          min-height: var(--tap-min);
+          padding: var(--space-2) var(--space-4);
+          border: 1px solid var(--border-default);
+          border-radius: var(--radius-pill);
+          background-color: var(--bg-surface);
+          color: var(--text-primary);
+          font-size: var(--text-md);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          user-select: none;
+          transition: background-color var(--dur-fast) var(--ease-standard),
+                      border-color var(--dur-fast) var(--ease-standard),
+                      color var(--dur-fast) var(--ease-standard);
+        }
+
+        input[type="radio"]:checked + .radio__wrap--label {
+          background-color: var(--brand-primary-soft);
+          border-color: var(--brand-primary);
+          color: var(--brand-primary);
+          font-weight: 600;
+        }
+      }
+    }
+  }
 }

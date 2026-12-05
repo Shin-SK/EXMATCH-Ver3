@@ -1,62 +1,131 @@
-<!-- src/views/Footprints.vue（新規） -->
+<!-- src/views/Footprints.vue -->
 <script setup>
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  IconChevronLeft,
+  IconLoader2,
+  IconPaw,
+} from '@tabler/icons-vue'
 import { fetchFootprints } from '@/api'
+import StateFeedback from '@/components/StateFeedback.vue'
+import UnlockSheet from '@/components/UnlockSheet.vue'
 import UserCardMini from '@/components/UserCardMini.vue'
+import { usePagedList } from '@/composables/usePagedList'
 
-const loading = ref(true)
-const err = ref('')
-const rows = ref([])
-const page = ref(1)
-const hasNext = ref(false)
+const router = useRouter()
+const initialized = ref(false)
+const unlockSheetOpen = ref(false)
+const unlockFeature = ref('photo')
 
-async function load(p=1){
-  loading.value = true
-  err.value = ''
-  try{
-    const d = await fetchFootprints(p)
-    const list = Array.isArray(d) ? d : (d.results || d.items || [])
-    rows.value = p===1 ? list : [...rows.value, ...list]
-    hasNext.value = !!d?.next
-    page.value = p
-  }catch(e){
-    err.value = '読み込みに失敗しました'
-    console.error('[Footprints]', e?.response?.status, e?.response?.data || e)
-  }finally{
-    loading.value = false
+const paged = usePagedList((pageNum) => fetchFootprints(pageNum), {
+  getKey: (fp) => fp?.id,
+  errorMessage: 'あしあとの読み込みに失敗しました。通信環境をご確認のうえ再試行してください。',
+})
+
+const viewFeedbackState = computed(() => {
+  if (!initialized.value) return 'loading'
+  return paged.feedbackState.value
+})
+
+function openUnlockSheet(feature = 'photo') {
+  unlockFeature.value = feature
+  unlockSheetOpen.value = true
+}
+
+function goBack() {
+  if (window.history.length > 1) {
+    router.back()
+  } else {
+    router.push({ name: 'mypage' })
   }
 }
-function more(){ if(hasNext.value) load(page.value+1) }
 
-onMounted(() => load(1))
+onMounted(async () => {
+  try {
+    await paged.refresh()
+  } finally {
+    initialized.value = true
+  }
+})
 </script>
 
 <template>
-  <div class="py-3">
-    <div class="head-set">
-      <h2>FOOTPRINT</h2>
-      <h3>あしあと</h3>
-    </div>
+  <section class="ml-page" aria-label="あしあと一覧">
+    <header class="ml-header">
+      <button type="button" class="ml-back-btn" aria-label="戻る" @click="goBack">
+        <IconChevronLeft :size="22" :stroke-width="1.75" aria-hidden="true" />
+      </button>
+      <div class="ml-header__title-group">
+        <h1 class="ml-header__title">あしあと</h1>
+        <span
+          v-if="initialized && !paged.loading.value && !paged.error.value"
+          class="ml-header__count tabular-nums"
+        >
+          {{ paged.totalCount.value }}件
+        </span>
+      </div>
+    </header>
 
-    <div v-if="loading" class="text-center py-5">
-      <div class="spinner-border" role="status"></div>
-    </div>
-    <div v-else-if="err" class="alert alert-danger">{{ err }}</div>
+    <StateFeedback
+      v-if="viewFeedbackState === 'loading'"
+      state="loading"
+      variant="skeleton-cards"
+      :skeleton-count="6"
+      title="あしあとを読み込んでいます…"
+    />
 
-    <div v-else class="feed feed-mini">
-      <template v-if="rows.length">
+    <StateFeedback
+      v-else-if="viewFeedbackState === 'error'"
+      state="error"
+      title="読み込みに失敗しました"
+      :message="paged.error.value"
+      @retry="paged.retry()"
+    />
+
+    <StateFeedback
+      v-else-if="viewFeedbackState === 'empty'"
+      state="empty"
+      title="まだあしあとはありません"
+      message="お相手を探してプロフィールを見てみると、あしあとがつきやすくなります。"
+      action-label="お相手を探す"
+      :icon="IconPaw"
+      @action="router.push({ name: 'search' })"
+    />
+
+    <template v-else>
+      <div class="ml-grid">
         <UserCardMini
-          v-for="fp in rows"
+          v-for="fp in paged.items.value"
           :key="fp.id"
           :user="fp.from_user"
           :created-at="fp.created_at"
           :link-to="`/users/${fp.from_user?.id}`"
+          @unlock="openUnlockSheet($event.feature)"
         />
-        <div class="text-center mt-3" v-if="hasNext">
-          <button class="btn btn-outline-primary" @click="more">もっと見る</button>
-        </div>
-      </template>
-      <div v-else class="text-center text-muted py-5">まだ足跡はありません</div>
-    </div>
-  </div>
+      </div>
+
+      <div v-if="paged.hasNext.value || paged.error.value" class="ml-more-wrap">
+        <StateFeedback
+          v-if="paged.error.value"
+          state="error"
+          variant="compact"
+          :message="paged.error.value"
+          @retry="paged.retry()"
+        />
+        <button
+          v-if="paged.hasNext.value"
+          type="button"
+          class="ml-more-btn"
+          :disabled="paged.loadingMore.value"
+          @click="paged.loadMore()"
+        >
+          <IconLoader2 v-if="paged.loadingMore.value" :size="18" :stroke-width="2" class="ml-spin" aria-hidden="true" />
+          <span>{{ paged.loadingMore.value ? '読み込み中…' : 'もっと見る' }}</span>
+        </button>
+      </div>
+    </template>
+
+    <UnlockSheet v-model="unlockSheetOpen" :feature="unlockFeature" />
+  </section>
 </template>

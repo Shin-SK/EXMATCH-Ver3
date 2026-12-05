@@ -1,28 +1,35 @@
+<!-- src/views/Signup.vue -->
 <script setup>
-import { ref, computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import {
+  IconAlertCircle,
+  IconEye,
+  IconEyeOff,
+  IconLoader2,
+  IconMailCheck,
+} from '@tabler/icons-vue'
 import { register } from '@/api'
-import { termsUrl, privacyUrl } from '@/legalLinks'
-import { IconEye, IconEyeOff } from '@tabler/icons-vue'
+import { privacyUrl, termsUrl } from '@/legalLinks'
 
-const route  = useRoute()
+const route = useRoute()
 
 const form = ref({
   username: '',
-  email: route.query.email || '',
+  email: typeof route.query.email === 'string' ? route.query.email : '',
   password1: '',
 })
 const showPassword = ref(false)
 const sending = ref(false)
 const ok = ref(false)
 const err = ref('')
-const fieldErr = ref({})  // { username: ['...'], ... }
+const fieldErr = ref({})
 
 const canSubmit = computed(() =>
-  form.value.username && form.value.email && form.value.password1 && !sending.value
+  Boolean(form.value.username && form.value.email && form.value.password1) && !sending.value,
 )
 
-async function submit(){
+async function submit() {
   if (!canSubmit.value) return
   sending.value = true
   ok.value = false
@@ -35,8 +42,9 @@ async function submit(){
     // dj-rest-auth は {field: ["error", ...]} 形式を返す
     const data = e?.response?.data || {}
     fieldErr.value = data
-    err.value = data?.detail || '登録に失敗しました。入力内容をご確認ください。'
-    // console.error(data)
+    err.value = data?.detail
+      || data?.non_field_errors?.[0]
+      || '登録に失敗しました。入力内容をご確認ください。'
   } finally {
     sending.value = false
   }
@@ -44,67 +52,128 @@ async function submit(){
 </script>
 
 <template>
-  <div class="container py-4 min-vh-100 d-flex align-items-center justify-content-center" style="max-width:520px">
-    <div class="w-100">
-    <h1 class="h2 fw-bold my-3 text-center">新規登録</h1>
+  <div class="auth-page auth-page--embedded">
+    <header class="auth-brand">
+      <router-link :to="{ name: 'home' }" class="auth-brand__logo">EXMATCH</router-link>
+      <p class="auth-brand__sub">まずは簡単な登録から始められます</p>
+    </header>
 
-    <div v-if="ok" role="status" class="alert alert-success">
-      登録メールを送信しました。メールの案内に従って確認を完了してください。
-    </div>
-    <div v-if="err" class="alert alert-danger">{{ err }}</div>
+    <!-- 登録完了画面 -->
+    <section v-if="ok" class="auth-card signup-success" aria-labelledby="signup-done-heading">
+      <div class="signup-success__icon" aria-hidden="true">
+        <IconMailCheck :size="28" :stroke-width="1.75" />
+      </div>
+      <h1 id="signup-done-heading" class="auth-card__title">確認メールを送信しました</h1>
+      <p role="status" class="signup-success__message">
+        登録メールを送信しました。メールの案内に従って確認を完了してください。
+      </p>
+      <router-link
+        :to="{ name: 'login', query: { username: form.username, next: '/search' } }"
+        class="auth-submit"
+      >
+        確認後にログイン
+      </router-link>
+    </section>
 
-    <router-link v-if="ok" :to="{ name: 'login', query: { username: form.username, next: '/search' } }" class="btn btn-primary w-100">確認後にログイン</router-link>
-    <form v-else @submit.prevent="submit">
-      <p class="text-muted small">メールを確認すると、お相手を探せます。プロフィールや証明書はあとから登録できます。</p>
-      <div class="mb-3">
-        <label for="signup-username" class="form-label">ユーザー名</label>
-        <input id="signup-username" required class="form-control" v-model.trim="form.username" autocomplete="username" />
-        <div v-if="fieldErr.username" class="text-danger small mt-1">
-          <div v-for="(m,i) in fieldErr.username" :key="i">{{ m }}</div>
-        </div>
+    <!-- 新規登録フォーム -->
+    <section v-else class="auth-card" aria-labelledby="signup-heading">
+      <h1 id="signup-heading" class="auth-card__title">新規登録</h1>
+      <p class="auth-card__lead">
+        メールを確認すると、お相手を探せます。プロフィールや証明書はあとから登録できます。
+      </p>
+
+      <div v-if="err" class="auth-banner auth-banner--danger" role="alert">
+        <IconAlertCircle :size="18" :stroke-width="1.75" class="auth-banner__icon" aria-hidden="true" />
+        <span>{{ err }}</span>
       </div>
 
-      <div class="mb-3">
-        <label for="signup-email" class="form-label">メールアドレス</label>
-        <input id="signup-email" required class="form-control" type="email" v-model.trim="form.email" autocomplete="email" />
-        <div v-if="fieldErr.email" class="text-danger small mt-1">
-          <div v-for="(m,i) in fieldErr.email" :key="i">{{ m }}</div>
+      <form class="auth-form" @submit.prevent="submit">
+        <div class="auth-field">
+          <label for="signup-username" class="auth-label">ユーザー名</label>
+          <input
+            id="signup-username"
+            v-model.trim="form.username"
+            type="text"
+            required
+            class="auth-input"
+            :class="{ 'is-invalid': Boolean(fieldErr.username) }"
+            :aria-invalid="Boolean(fieldErr.username)"
+            autocomplete="username"
+            placeholder="半角英数字など"
+          />
+          <div v-if="fieldErr.username" class="auth-field-error" role="alert">
+            <div v-for="(m, i) in fieldErr.username" :key="i">{{ m }}</div>
+          </div>
         </div>
-      </div>
 
-      <div class="mb-3">
-        <label for="signup-password" class="form-label">パスワード</label>
-        <div class="position-relative">
-          <input id="signup-password" required :type="showPassword ? 'text' : 'password'" class="form-control pe-5" v-model="form.password1" autocomplete="new-password" />
-          <button class="btn btn-outline-secondary position-absolute end-0 top-0 h-100 rounded-3 rounded-end pw-toggle" style="z-index: 9;" type="button" :aria-label="showPassword ? 'パスワードを隠す' : 'パスワードを表示'" @click="showPassword=!showPassword">
-            <IconEyeOff v-if="showPassword" class="ms-1" />
-            <IconEye v-else class="ms-1" />
-          </button>
+        <div class="auth-field">
+          <label for="signup-email" class="auth-label">メールアドレス</label>
+          <input
+            id="signup-email"
+            v-model.trim="form.email"
+            type="email"
+            inputmode="email"
+            required
+            class="auth-input"
+            :class="{ 'is-invalid': Boolean(fieldErr.email) }"
+            :aria-invalid="Boolean(fieldErr.email)"
+            autocomplete="email"
+            placeholder="user@example.com"
+          />
+          <div v-if="fieldErr.email" class="auth-field-error" role="alert">
+            <div v-for="(m, i) in fieldErr.email" :key="i">{{ m }}</div>
+          </div>
         </div>
-        <div v-if="fieldErr.password1" class="text-danger small mt-1">
-          <div v-for="(m,i) in fieldErr.password1" :key="i">{{ m }}</div>
+
+        <div class="auth-field">
+          <label for="signup-password" class="auth-label">パスワード</label>
+          <div class="auth-pw-wrap">
+            <input
+              id="signup-password"
+              v-model="form.password1"
+              :type="showPassword ? 'text' : 'password'"
+              required
+              class="auth-input auth-input--pw"
+              :class="{ 'is-invalid': Boolean(fieldErr.password1) }"
+              :aria-invalid="Boolean(fieldErr.password1)"
+              autocomplete="new-password"
+              placeholder="8文字以上で設定してください"
+            />
+            <button
+              type="button"
+              class="auth-pw-toggle"
+              :aria-label="showPassword ? 'パスワードを隠す' : 'パスワードを表示'"
+              @click="showPassword = !showPassword"
+            >
+              <IconEyeOff v-if="showPassword" :size="20" :stroke-width="1.75" aria-hidden="true" />
+              <IconEye v-else :size="20" :stroke-width="1.75" aria-hidden="true" />
+            </button>
+          </div>
+          <div v-if="fieldErr.password1" class="auth-field-error" role="alert">
+            <div v-for="(m, i) in fieldErr.password1" :key="i">{{ m }}</div>
+          </div>
         </div>
-      </div>
 
-      <button class="btn btn-primary w-100" type="submit" :disabled="!canSubmit">
-        {{ sending ? '登録中…' : '登録する' }}
-      </button>
-    </form>
+        <button class="auth-submit" type="submit" :disabled="!canSubmit">
+          <IconLoader2 v-if="sending" :size="18" :stroke-width="2" class="auth-spin" aria-hidden="true" />
+          <span>{{ sending ? '登録中…' : '登録する' }}</span>
+        </button>
+      </form>
 
-    <p v-if="!ok && termsUrl && privacyUrl" class="text-muted small mt-3">
-      登録前に<a :href="termsUrl">利用規約</a>と<a :href="privacyUrl">プライバシーポリシー</a>をご確認ください。
-    </p>
+      <p v-if="termsUrl && privacyUrl" class="signup-legal">
+        登録前に
+        <a :href="termsUrl" target="_blank" rel="noopener noreferrer">利用規約</a>
+        と
+        <a :href="privacyUrl" target="_blank" rel="noopener noreferrer">プライバシーポリシー</a>
+        をご確認ください。
+      </p>
+    </section>
+
+    <div v-if="!ok" class="auth-footer-cta">
+      <p class="auth-footer-cta__text">すでにアカウントをお持ちの方</p>
+      <router-link class="auth-secondary-btn" :to="{ name: 'login' }">
+        ログインへ
+      </router-link>
     </div>
   </div>
 </template>
-
-<style scoped>
-.pw-toggle,
-.pw-toggle:hover,
-.pw-toggle:active,
-.pw-toggle:focus,
-.pw-toggle:focus-visible {
-  box-shadow: none !important;
-  outline: none !important;
-}
-</style>

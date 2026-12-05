@@ -1,113 +1,150 @@
 <!-- src/views/H2Lciq.vue -->
 <script setup>
 import { onMounted } from 'vue'
-onMounted(() => { document.title = 'LCIQスコアはどうやってはかるの？' })
+import { useRouter } from 'vue-router'
+import {
+  IconArrowLeft,
+  IconChevronRight,
+  IconExternalLink,
+  IconSparkles,
+} from '@tabler/icons-vue'
+
+const router = useRouter()
+
+const LCIQ_URL = 'https://lciq-diagnosis.com/home?agent_id=0672689'
+
+const FACTORS = ['認識力', '表現力', '楽転力', '共感力', '魅了力', '継続力']
+
+const GUIDE_SHOTS = [
+  { step: 'STEP 1', src: '/img/h2LCIQ_1.png', alt: 'LCIQ診断画面ステップ1' },
+  { step: 'STEP 2', src: '/img/h2LCIQ_2.png', alt: 'LCIQ診断画面ステップ2' },
+  { step: 'STEP 3', src: '/img/h2LCIQ_3.png', alt: 'LCIQ診断画面ステップ3' },
+]
+
+function goBack() {
+  if (window.history.length > 1) {
+    router.back()
+  } else {
+    router.push({ name: 'mypage' })
+  }
+}
+
+onMounted(() => {
+  document.title = 'LCIQスコアはどうやってはかるの？'
+})
 </script>
 
 <template>
-  <section class="h2lciq">
-    <div class="head-set">
-      <h2>LCIQ</h2>
-      <h3>価値観診断</h3>
-    </div>
-    <div class="head text-center mb-5">
-      <span class="ja d-block fw-bold fs-1">LCIQスコアのはかりかた</span>
-      <span class="en">How to measure the score of LCIQ</span>
-    </div>
+  <section class="lciq-guide">
+    <header class="lciq-topbar">
+      <button type="button" class="lciq-icon-btn" aria-label="戻る" @click="goBack">
+        <IconArrowLeft :size="22" :stroke-width="1.75" aria-hidden="true" />
+      </button>
+      <h1 class="lciq-topbar__title">LCIQ診断ガイド</h1>
+      <span class="lciq-topbar__spacer" aria-hidden="true" />
+    </header>
 
-    <div class="wrap wrap-1 text-center mb-5">
-      <div class="main-title h5 mb-3">まずはここにアクセス</div>
-      <a
-        href="https://lciq-diagnosis.com/home?agent_id=0672689"
-        target="_blank" rel="noopener"
-        class="btn btn-warning w-100 mb-3"
-      >LCIQ診断</a>
-      <p>こちらはLCIQをはかる専用ページです！<br>楽しんで、いってらっしゃい！</p>
-    </div>
+    <div class="lciq-body">
+      <!-- Intro & Direct CTA -->
+      <section class="lciq-hero">
+        <span class="lciq-pill">
+          <IconSparkles :size="14" :stroke-width="2" aria-hidden="true" />
+          <span>LCIQ® 恋愛力診断</span>
+        </span>
+        <h2 class="lciq-hero__title">LCIQスコアのはかりかた</h2>
+        <p class="lciq-hero__desc">
+          6つの恋愛力を可視化し、二人の関係づくりを助ける相性ガイドとして活用できます。専用ページから気軽に診断してみましょう。
+        </p>
+        <a
+          :href="LCIQ_URL"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="lciq-btn-soft"
+        >
+          <span>LCIQ診断ページへ進む</span>
+          <IconExternalLink :size="16" :stroke-width="1.75" aria-hidden="true" />
+        </a>
+      </section>
 
-    <div class="wrap wrap-2 mb-2">
-      <div class="main-title h5 text-center mb-3">LCIQとは？</div>
-      <p class="text-center mb-2">６つの恋愛力を分析し、<br>あなたの恋愛偏差値をスコアリング！</p>
+      <!-- What is LCIQ -->
+      <section class="lciq-card">
+        <h2 class="lciq-card__title">LCIQとは？</h2>
+        <p class="lciq-card__text">
+          恋愛に関連する6つの力をバランスよく可視化し、自分の強みや心地よい関係づくりのヒントを知ることができます。
+        </p>
 
-      <div class="point point-1 row g-4 align-items-center mb-4">
-        <div class="col-md-6">
-          <div class="ratio ratio-4x3 bg-light rounded overflow-hidden">
-            <img src="/img/honki-1.webp" alt="" class="img-fluid object-fit-cover">
+        <div class="lciq-factors">
+          <div v-for="factor in FACTORS" :key="factor" class="lciq-factor-chip">
+            {{ factor }}
           </div>
         </div>
-        <div class="col-md-6">
-          <div class="title fw-bold mb-2">恋愛に関連する６つの恋愛力でスコアリングをグラフ化</div>
-          <p>表現力、楽転力、認識力、共感力、魅了力、継続力。<br>
-             この６つの力は、潜在的な環境や意識に加え、日常の仕事や趣味の環境や対人感覚、さらにはその時の精神状態によってスコアリングされます。</p>
+
+        <div class="lciq-media">
+          <img src="/img/honki-1.webp" alt="LCIQ診断のイメージ" loading="lazy" />
         </div>
-      </div>
 
-      <div class="point point-2 row g-4 align-items-center flex-md-row-reverse">
-        <div class="col-md-6">
-          <div class="title fw-bold mb-2">総合点を出し、それぞれの力の特徴や対策なども明確に。</div>
-          <p>LCIQ®診断は資格制度のある恋愛教育システムなので、ただ結果を見るだけでなく、その先の心構えや日々の行動アドバイスもおこなっています。</p>
+        <p class="lciq-card__text">
+          LCIQ®診断は、結果を見るだけでなく、その先の心構えや日々のコミュニケーションのヒントにもつながる診断システムです。
+        </p>
+
+        <div class="lciq-media">
+          <img src="/img/honki-4.webp" alt="コミュニケーションのイメージ" loading="lazy" />
         </div>
-        <div class="col-md-6">
-          <div class="ratio ratio-4x3 bg-light rounded overflow-hidden">
-            <img src="/img/honki-4.webp" alt="" class="img-fluid object-fit-cover">
-          </div>
+      </section>
+
+      <!-- How to register -->
+      <section class="lciq-card">
+        <h2 class="lciq-card__title">診断から登録までの流れ</h2>
+        <p class="lciq-card__text">
+          公式サイトで診断を受けたあと、結果画面のスコアとスクリーンショットをプロフィールに登録します。
+        </p>
+
+        <div class="lciq-shots no-scrollbar">
+          <figure v-for="shot in GUIDE_SHOTS" :key="shot.step" class="lciq-shot">
+            <figcaption class="lciq-shot__step tabular-nums">{{ shot.step }}</figcaption>
+            <img :src="shot.src" :alt="shot.alt" loading="lazy" />
+          </figure>
         </div>
-      </div>
-    </div>
 
-    <div class="wrap wrap-3 mb-5 text-center">
-      <div class="main-title h5 mb-2 mt-5">登録方法</div>
-      <p class="mb-3 text-center">まずは公式サイトで診断を受ける</p>
-      <a
-        href="https://lciq-diagnosis.com/home?agent_id=0672689"
-        target="_blank" rel="noopener"
-        class="btn btn-warning w-100 my-5"
-      >LCIQ診断</a>
-		<div class="area">
-		<div class="hscroll">
-			<div class="d-flex flex-nowrap align-items-center gap-3 py-2">
-			<img src="/img/h2LCIQ_1.png" alt="" class="guide-shot flex-shrink-0">
-			<img src="/img/arrow.svg"     alt="" class="arrow      flex-shrink-0">
-			<img src="/img/h2LCIQ_2.png" alt="" class="guide-shot flex-shrink-0">
-			<img src="/img/arrow.svg"     alt="" class="arrow      flex-shrink-0">
-			<img src="/img/h2LCIQ_3.png" alt="" class="guide-shot flex-shrink-0">
-			</div>
-		</div>
-		</div>
-    </div>
-    
-    <div class="wrap wrap-4 mb-5 text-center">
-      <div class="main-title h5 mb-3">ここをスクショ</div>
-      <div class="ratio ratio-16x9 bg-light rounded overflow-hidden mb-2">
-        <img src="/img/h2LCIQ_4.png" alt="" class="img-fluid object-fit-contain">
-      </div>
-      <div class="underline fw-bold my-5">点数が低くても大丈夫！</div>
-      <p>LCIQ®診断の恋愛スコアは、少しの意識で上げていくことができます！６つの力で恋愛力をアップさせ、自分も周りも幸せになれるチャンスです！</p>
-    </div>
+        <a
+          :href="LCIQ_URL"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="lciq-btn-soft"
+        >
+          <span>公式サイトで診断を受ける</span>
+          <IconExternalLink :size="16" :stroke-width="1.75" aria-hidden="true" />
+        </a>
+      </section>
 
-    <div class="wrap text-center mb-5">
-      <div class="main-title h5">プロフィール編集で入力しよう</div>
-      <router-link :to="{ name:'profile-edit' }" class="btn btn-primary my-5 w-100">プロフィール編集</router-link>
-    </div>
+      <!-- Screenshot guide -->
+      <section class="lciq-card">
+        <h2 class="lciq-card__title">結果画面のスクリーンショット</h2>
+        <div class="lciq-media lciq-media--contain">
+          <img src="/img/h2LCIQ_4.png" alt="スクリーンショットの保存箇所" loading="lazy" />
+        </div>
 
-    <div class="wrap wrap-last text-center text-muted pb-4">
-      出会いは。すぐそこに。
+        <div class="lciq-note-box">
+          <p class="lciq-note-box__title">今のスコアが低くても大丈夫です</p>
+          <p class="lciq-note-box__desc">
+            LCIQ®は採点や合否ではなく、よりよい関係を築くための指標です。少しの意識で何度でも高めていけます。
+          </p>
+        </div>
+      </section>
+
+      <!-- Return to ProfileEdit -->
+      <section class="lciq-card">
+        <h2 class="lciq-card__title">プロフィール編集で登録しよう</h2>
+        <p class="lciq-card__text">
+          診断が終わったら、プロフィール編集画面からスコアや画像を登録してください。
+        </p>
+        <router-link :to="{ name: 'profile-edit' }" class="lciq-btn-primary">
+          <span>プロフィール編集へ進む</span>
+          <IconChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
+        </router-link>
+      </section>
+
+      <p class="lciq-signoff">誠実な出会いが、ここから始まります。</p>
     </div>
   </section>
 </template>
-
-<style scoped>
-.head .en{ font-size:2rem }
-.btn-lciq{ min-width:220px }
-.guide-shot{ max-width:260px; width:100%; height:auto; border-radius:12px; background:#f8f9fa }
-.arrow{ width:32px; opacity:.6 }
-.underline{ text-decoration:underline; text-underline-offset:2px }
-.object-fit-cover{ object-fit:cover }
-.object-fit-contain{ object-fit:contain }
-.hscroll{
-  overflow-x: auto;
-  overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
-  scroll-snap-type: x proximity;   /* 任意：スナップ */
-}
-</style>
