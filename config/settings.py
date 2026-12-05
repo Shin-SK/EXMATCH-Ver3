@@ -303,10 +303,17 @@ STRIPE_PUBLIC_KEY = os.getenv("STRIPE_PUBLIC_KEY")
 STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY")
 STRIPE_ENDPOINT_SECRET = os.getenv("STRIPE_ENDPOINT_SECRET")
 
+# Production Price IDs are account-specific. Sandbox IDs stay in payments.views.
+STRIPE_PRICE_IDS = {
+    key.removeprefix("STRIPE_PRICE_").lower(): value.strip()
+    for key, value in os.environ.items()
+    if key.startswith("STRIPE_PRICE_") and value.strip()
+}
+
 # --- キャンペーン設定 -------------------------------
 
-CAMPAIGN_BONUS_ACTIVE = True
-OPTION_DISCOUNT_ACTIVE = True
+CAMPAIGN_BONUS_ACTIVE = os.getenv("CAMPAIGN_BONUS_ACTIVE", "true").lower() == "true"
+OPTION_DISCOUNT_ACTIVE = os.getenv("OPTION_DISCOUNT_ACTIVE", "true").lower() == "true"
 
 # --- 通報 -------------------------------
 REPORT_REASONS = [

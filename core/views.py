@@ -30,7 +30,7 @@ from .filters import DynamicProfileFilter
 from .forms import ProfileEditForm, DynamicProfileFieldForm
 from .models import UserProfile, Match, Message, Footprint, ProfileFieldValue, ProfileField, VerificationSubmission, Report, Block
 from notifications.models import Notification
-from core.utils import can_view_plus_profile, get_matched_users, attach_normal_pfv, contains_ng, order_by_quality, conversation_is_blocked, lock_members, message_send_denial, register_like
+from core.utils import can_view_plus_profile, get_matched_users, attach_normal_pfv, contains_ng, order_by_quality, conversation_is_blocked, lock_members, message_send_denial, register_like, toggle_member_block
 
 
 @login_required
@@ -662,9 +662,17 @@ def contact_done(request):
 @login_required
 @require_POST
 def create_report(request):
-	uid	 = request.POST['user_id']
-	reason  = request.POST['reason']
-	comment = request.POST.get('comment','').strip()
+	try:
+		uid = int(request.POST.get("user_id", ""))
+	except ValueError:
+		return JsonResponse({"ok": False, "msg": "通報対象を確認してください"}, status=400)
+	reason = request.POST.get("reason")
+	comment = request.POST.get("comment", "").strip()
+	valid_reasons = {key for key, _ in settings.REPORT_REASONS}
+	if uid == request.user.pk or reason not in valid_reasons or len(comment) > 2000:
+		return JsonResponse({"ok": False, "msg": "通報内容を確認してください"}, status=400)
+	if not User._base_manager.filter(pk=uid).exists():
+		return JsonResponse({"ok": False, "msg": "通報対象が見つかりません"}, status=404)
 
 	today = timezone.now().date()
 	exists = Report.objects.filter(
@@ -693,25 +701,15 @@ def create_report(request):
 
 
 @login_required
+@require_POST
 def toggle_block(request, user_id):
-	# *必ず取得* したいだけなら _base_manager を使う
-	target = User._base_manager.get(id=user_id)
-
-	if target == request.user:
-		return JsonResponse({'ok': False}, status=400)
-
-	obj, created = Block.objects.get_or_create(
-		blocker=request.user, blocked=target)
-
-	if created:		   # 新規作成 = ブロックした
-		blocked = True
-	else:				 # 既にあった = ブロック解除
-		obj.delete()
-		blocked = False
-
-	return JsonResponse({'ok': True, 'blocked': blocked})
-
-
+    if user_id == request.user.pk:
+        return JsonResponse({"ok": False}, status=400)
+    try:
+        blocked = toggle_member_block(request.user.pk, user_id)
+    except User.DoesNotExist:
+        return JsonResponse({"ok": False}, status=404)
+    return JsonResponse({"ok": True, "blocked": blocked})
 
 
 @require_POST

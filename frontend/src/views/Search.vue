@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { fetchProfiles, fetchMatches, fetchLikesSent, likeUser } from '@/api'
 import UserCard from '@/components/UserCard.vue'
 import { IconMapPin, IconLoader2, IconAdjustmentsHorizontal, IconX, IconSearch } from '@tabler/icons-vue'
@@ -191,14 +191,39 @@ const more = () => { if (hasNext.value) search(page.value + 1) }
 
 // ── ボトムシート ──
 const sheetOpen = ref(false)
+const sheetCloseButton = ref(null)
+let sheetTrigger = null
+let previousOverflow = ''
 
-function openSheet() {
+async function openSheet() {
+	sheetTrigger = document.activeElement
+	previousOverflow = document.body.style.overflow
 	sheetOpen.value = true
 	document.body.style.overflow = 'hidden'
+	await nextTick()
+	sheetCloseButton.value?.focus()
 }
-function closeSheet() {
+async function closeSheet() {
 	sheetOpen.value = false
-	document.body.style.overflow = ''
+	document.body.style.overflow = previousOverflow
+	await nextTick()
+	sheetTrigger?.focus()
+}
+onBeforeUnmount(() => {
+	if (sheetOpen.value) document.body.style.overflow = previousOverflow
+})
+
+function keepFocusInSheet(event) {
+	const controls = event.currentTarget.querySelectorAll('button:not(:disabled), input:not(:disabled)')
+	const first = controls[0]
+	const last = controls[controls.length - 1]
+	if (event.shiftKey && document.activeElement === first) {
+		event.preventDefault()
+		last?.focus()
+	} else if (!event.shiftKey && document.activeElement === last) {
+		event.preventDefault()
+		first?.focus()
+	}
 }
 function applySheet() {
 	closeSheet()
@@ -291,7 +316,7 @@ onMounted(async () => {
 		</div>
 		<!-- ヘッダー -->
 		<div class="search-header">
-			<button class="filter-btn" @click="openSheet">
+			<button class="filter-btn" aria-haspopup="dialog" @click="openSheet">
 				<IconAdjustmentsHorizontal :size="18" />
 				<span>絞り込み</span>
 				<span v-if="activeChips.length" class="badge">{{ activeChips.length }}</span>
@@ -345,11 +370,11 @@ onMounted(async () => {
 		<!-- ボトムシート -->
 		<transition name="sheet">
 			<div v-if="sheetOpen" class="sheet-backdrop" @click.self="closeSheet">
-				<div class="sheet">
+				<div class="sheet" role="dialog" aria-modal="true" aria-label="絞り込み条件" @keydown.esc.stop="closeSheet" @keydown.tab="keepFocusInSheet">
 					<div class="sheet-handle"></div>
 					<div class="sheet-header">
 						<h2>絞り込み条件</h2>
-						<button class="close-btn" @click="closeSheet"><IconX :size="20" /></button>
+						<button ref="sheetCloseButton" class="close-btn" aria-label="絞り込みを閉じる" @click="closeSheet"><IconX :size="20" /></button>
 					</div>
 
 					<div class="sheet-body">

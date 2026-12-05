@@ -1,6 +1,6 @@
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount, onActivated } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, onActivated, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   fetchMe, updateMe,
   fetchProfileFields, fetchMyCustomFields, updateMyCustomFields,
@@ -21,6 +21,7 @@ const PREFS = [
 ]
 
 const router = useRouter()
+const route = useRoute()
 const me   = ref(null)
 const busy = ref(false)
 
@@ -48,7 +49,15 @@ const isText     = (f) => f.field_type === 'text'
 // 本人確認
 const verifsRaw = ref([])
 const verificationError = ref('')
+const verificationHeading = ref(null)
+watch([verificationHeading, () => route.hash], ([heading, hash]) => {
+  if (heading && hash === '#verification') {
+    heading.focus({ preventScroll: true })
+    heading.scrollIntoView({ block: 'start' })
+  }
+}, { flush: 'post' })
 const saveError = ref('')
+const loadError = ref('')
 const vMap = computed(() => {
   const m = {}
   for (const v of verifsRaw.value) {
@@ -69,6 +78,7 @@ const listify = (d) => Array.isArray(d) ? d : (d?.results || d?.items || [])
 // 初期ロード
 async function loadAll() {
   busy.value = true
+  loadError.value = ''
   try {
     const meData = await fetchMe()
     me.value = meData
@@ -113,6 +123,8 @@ async function loadAll() {
     // 本人確認
     const vs = await listVerifications()
     verifsRaw.value = listify(vs)
+  } catch {
+    loadError.value = 'プロフィールを読み込めませんでした。'
   } finally {
     busy.value = false
   }
@@ -296,7 +308,11 @@ async function onVerifyDelete(pk) {
 </script>
 
 <template>
-  <div class="py-3" v-if="me">
+  <div v-if="loadError" class="container py-5 text-center">
+    <p role="alert">{{ loadError }}</p>
+    <button type="button" class="btn btn-primary" @click="loadAll">もう一度読み込む</button>
+  </div>
+  <div v-else-if="me" class="py-3">
     <div class="head-set">
       <h2>PROFILE</h2>
       <h3>プロフィール編集</h3>
@@ -538,7 +554,7 @@ async function onVerifyDelete(pk) {
 
     <!-- 本人確認 -->
     <div class="card mb-3">
-      <div class="card-header fw-bold">本人確認書類</div>
+      <h4 id="verification" ref="verificationHeading" class="card-header fw-bold fs-6 mb-0" tabindex="-1">本人確認書類</h4>
       <p v-if="verificationError" role="alert" class="alert alert-danger m-3">{{ verificationError }}</p>
       <div class="card-body row g-4">
         <div class="col-md-6 col-lg-3" v-for="d in DOCS" :key="d.key">

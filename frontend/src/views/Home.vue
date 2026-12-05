@@ -1,6 +1,7 @@
 <!-- src/views/Home.vue -->
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { fetchCheckoutOffer } from '@/api'
 import { termsUrl, privacyUrl, salesDisclosureUrl } from '@/legalLinks'
 import { useRouter, useRoute } from 'vue-router'
 import { Splide, SplideSlide } from '@splidejs/vue-splide'
@@ -9,6 +10,7 @@ import '@splidejs/splide/css'
 
 const router = useRouter()
 const route  = useRoute()
+const offer = ref(null)
 
 const loginHref = computed(() => {
   const n = route.query.next
@@ -71,7 +73,10 @@ const carouselOpts = {
 }
 
 // LPスクロール解放
-onMounted(() => document.body.classList.add('lp-scroll'))
+onMounted(() => {
+  document.body.classList.add('lp-scroll')
+  fetchCheckoutOffer().then(data => { offer.value = data }).catch(() => {})
+})
 onUnmounted(() => document.body.classList.remove('lp-scroll'))
 </script>
 
@@ -344,16 +349,10 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
             <div class="head">3ヶ月パック</div>
             <div class="inner"><div class="getugaku numb-month">3,850</div></div>
             <div class="amount">11,550<span>円</span></div>
-            <div class="special agel">
-              <div class="wrap">
-                <div class="numb">4,620<span>円分</span></div>
-                <div class="inner">A-GELポイント<br>プレゼント</div>
-              </div>
-            </div>
-            <div class="special opening">
+            <div v-if="offer?.bonus_months?.standard_3m" class="special opening">
               <div class="wrap">
                 <div class="head">オープニングキャンペーン</div>
-                <div class="span">+1ヶ月無料</div>
+                <div class="span">+{{ offer.bonus_months.standard_3m }}ヶ月無料</div>
               </div>
             </div>
           </div>
@@ -362,16 +361,10 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
             <div class="head">6ヶ月パック</div>
             <div class="inner"><div class="getugaku numb-month">3,150</div></div>
             <div class="amount">18,900<span>円</span></div>
-            <div class="special agel">
-              <div class="wrap">
-                <div class="numb">7,560<span>円分</span></div>
-                <div class="inner">A-GELポイント<br>プレゼント</div>
-              </div>
-            </div>
-            <div class="special opening">
+            <div v-if="offer?.bonus_months?.standard_6m" class="special opening">
               <div class="wrap">
                 <div class="head">オープニングキャンペーン</div>
-                <div class="span">+2ヶ月無料</div>
+                <div class="span">+{{ offer.bonus_months.standard_6m }}ヶ月無料</div>
               </div>
             </div>
           </div>
@@ -380,16 +373,10 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
             <div class="head">12ヶ月パック</div>
             <div class="inner"><div class="getugaku numb-month">2,450</div></div>
             <div class="amount">29,400<span>円</span></div>
-            <div class="special agel">
-              <div class="wrap">
-                <div class="numb">11,760<span>円分</span></div>
-                <div class="inner">A-GELポイント<br>プレゼント</div>
-              </div>
-            </div>
-            <div class="special opening">
+            <div v-if="offer?.bonus_months?.standard_12m" class="special opening">
               <div class="wrap">
                 <div class="head">オープニングキャンペーン</div>
-                <div class="span">+3ヶ月無料</div>
+                <div class="span">+{{ offer.bonus_months.standard_12m }}ヶ月無料</div>
               </div>
             </div>
           </div>
@@ -399,21 +386,21 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
           <div class="catch">
             オプションも明朗会計。<br>
             こちらもポイント制ではなく、<br class="d-md-none">お申し込みいただければ<br>
-            すぐにご利用いただけます。
+            公開条件を満たしたお相手の追加プロフィールを閲覧できます。
           </div>
           <div class="frame-area">
             <div class="box">
               <div class="head">プラスプロフィール</div>
               <div class="wrap">
                 <div class="outer">
-                  <div class="special left">
-                    <div class="normal">
+                  <div v-if="offer" class="special left">
+                    <div v-if="offer.option_discount" class="normal">
                       <div class="off">50%<br>OFF</div>
                       <div class="numb-month">1,500</div>
                     </div>
                     <div class="sp">
-                      <div class="triangle"><span class="material-symbols-outlined">stat_minus_3</span></div>
-                      <div class="numb-month">750</div>
+                      <div v-if="offer.option_discount" class="triangle"><span class="material-symbols-outlined">stat_minus_3</span></div>
+                      <div class="numb-month">{{ offer.option_discount ? '750' : '1,500' }}</div>
                     </div>
                   </div>
                   <div class="right">
@@ -513,7 +500,7 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
           </button>
           <div id="faq3" class="collapse mt-2">
             <p>
-              提出できる書類と審査状況は、プロフィール編集画面で確認できます。
+              メッセージの送信には身分証明書の審査が必要です。提出できる書類と審査状況はプロフィール編集画面で確認できます。
             </p>
           </div>
         </div>

@@ -1,7 +1,7 @@
 <!-- src/components/ProfileCard.vue -->
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { IconPencil } from '@tabler/icons-vue'
+import { IconPencil, IconUser } from '@tabler/icons-vue'
 
 const props = defineProps({
   user: { type: Object, required: true },
@@ -10,7 +10,7 @@ const props = defineProps({
   showPairs: { type: Boolean, default: true },
 })
 
-const name = computed(() => props.user?.nickname || props.user?.username || '???')
+const name = computed(() => props.user?.nickname || props.user?.username || '会員')
 const area = computed(() => props.user?.main_area || '未設定')
 const bio  = computed(() => props.user?.bio || '')
 
@@ -31,22 +31,29 @@ const photos = computed(() => {
   const ps = props.user?.photos || []
   if (ps.length) return ps
   // 写真がない場合のフォールバック1枚
-  return [{ id: 'fallback', image_url: props.user?.profile_image_url || '/img/user-unset.webp' }]
+  return [{ id: 'fallback', image_url: props.user?.profile_image_url || '' }]
 })
 
 const current = ref(0)
 watch(photos, () => { current.value = 0 })
 
 const mainPhoto = computed(() => photos.value[current.value] || photos.value[0])
+const photoFailed = ref(false)
+watch(mainPhoto, () => { photoFailed.value = false })
+const hasPhoto = computed(() => Boolean(mainPhoto.value?.image_url) && !photoFailed.value)
 </script>
 
 <template>
   <div class="profile-card">
     <!-- メイン画像（fixedな名前オーバーレイ付き） -->
     <div class="profile-photos mb-3">
-      <div class="main-photo">
-        <img :src="mainPhoto?.image_url" alt="" />
-        <div class="photo-overlay"></div>
+      <div class="main-photo" :class="{ 'main-photo-empty': !hasPhoto }">
+        <img v-if="hasPhoto" :src="mainPhoto.image_url" alt="" @error="photoFailed = true" />
+        <IconUser v-else :size="64" :stroke="1.25" class="photo-placeholder" aria-hidden="true" />
+        <div v-if="hasPhoto" class="photo-overlay"></div>
+        <router-link v-if="editable" :to="editTo" class="photo-edit-btn" aria-label="プロフィール画像を編集">
+          <IconPencil :size="18" aria-hidden="true" />
+        </router-link>
         <div class="photo-name-area">
           <div class="photo-name">{{ name }}</div>
           <div class="photo-area">{{ area }}</div>
@@ -61,6 +68,8 @@ const mainPhoto = computed(() => photos.value[current.value] || photos.value[0])
           type="button"
           class="thumb"
           :class="{ active: current === i }"
+          :aria-label="`プロフィール写真 ${i + 1}`"
+          :aria-pressed="current === i"
           @click="current = i">
           <img :src="p.image_url" alt="" />
         </button>
@@ -103,6 +112,20 @@ const mainPhoto = computed(() => photos.value[current.value] || photos.value[0])
   object-fit: cover;
   display: block;
 }
+.main-photo-empty {
+  aspect-ratio: auto;
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+  background: #eaf1f5;
+  border-radius: 16px;
+}
+.main-photo-empty .photo-name-area {
+  color: #123b56;
+  bottom: 14px;
+  text-shadow: none;
+}
+.photo-placeholder { color: #52728a; margin-bottom: 40px; }
 .photo-overlay {
   position: absolute;
   inset: 0;

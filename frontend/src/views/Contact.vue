@@ -11,7 +11,7 @@ const form = ref({
   message: '',
 })
 const sending = ref(false)
-const ok = ref(false)
+const successMessage = ref('')
 const err = ref('')
 
 const subjects = [
@@ -28,14 +28,16 @@ const canSubmit = computed(() =>
 async function submit(){
   if (!canSubmit.value) return
   sending.value = true
-  err.value = ''; ok.value = false
+  err.value = ''
+  successMessage.value = ''
   try {
-    await sendContact({ ...form.value })
-    ok.value = true
+    const result = await sendContact({ ...form.value })
+    successMessage.value = result.receipt_sent
+      ? 'お問い合わせを受け付けました。ご入力のメールアドレスに控えをお送りしました。'
+      : 'お問い合わせを受け付けました。'
     form.value.message = ''
-  } catch (e) {
+  } catch {
     err.value = '送信に失敗しました。時間をおいて再度お試しください。'
-    console.error(e?.response?.data || e)
   } finally {
     sending.value = false
   }
@@ -54,19 +56,19 @@ async function submit(){
       </header>
 
       <transition name="fade">
-        <div v-if="ok" class="notice notice-success">
-          送信しました。ご入力のメールアドレスに控えをお送りしました。
+        <div v-if="successMessage" class="notice notice-success" role="status">
+          {{ successMessage }}
         </div>
       </transition>
       <transition name="fade">
-        <div v-if="err" class="notice notice-error">{{ err }}</div>
+        <div v-if="err" class="notice notice-error" role="alert">{{ err }}</div>
       </transition>
 
-      <form @submit.prevent="submit" class="form" novalidate>
+      <form @submit.prevent="submit" class="form">
         <div class="row">
           <div class="field">
             <label for="c-name">お名前 <span class="req">必須</span></label>
-            <input id="c-name" type="text" v-model.trim="form.name" placeholder="山田 太郎" required>
+            <input id="c-name" type="text" maxlength="100" v-model.trim="form.name" placeholder="山田 太郎" required>
           </div>
           <div class="field">
             <label for="c-email">メールアドレス <span class="req">必須</span></label>
@@ -95,6 +97,7 @@ async function submit(){
           <label for="c-msg">お問い合わせ内容 <span class="req">必須</span></label>
           <textarea
             id="c-msg"
+            maxlength="2000"
             rows="7"
             v-model.trim="form.message"
             placeholder="お問い合わせ内容をご記入ください"

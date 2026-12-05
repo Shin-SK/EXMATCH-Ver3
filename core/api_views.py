@@ -50,7 +50,7 @@ from .api_serializers import (ProfileSerializer, PublicProfileSerializer, Profil
 )
 from .verification_images import normalize_verification_image
 from .compat import score_candidate
-from .utils import can_view_plus_profile, contains_ng, conversation_is_blocked, lock_members, message_send_denial, register_like
+from .utils import can_view_plus_profile, contains_ng, conversation_is_blocked, lock_members, message_send_denial, register_like, toggle_member_block
 
 User = get_user_model()
 
@@ -376,22 +376,14 @@ class MessagesAPI(APIView):
 
 class BlockToggleAPI(_Base):
     """POST /api/block/<user_id>/toggle/"""
-    @transaction.atomic
     def post(self, request, user_id):
-        me = request.user
-        if me.pk == user_id:
+        if request.user.pk == user_id:
             return Response({"detail": "自分自身はブロックできません"}, status=400)
-        members = lock_members(me.pk, user_id)
-        if user_id not in members or me.pk not in members:
+        try:
+            blocked = toggle_member_block(request.user.pk, user_id)
+        except User.DoesNotExist:
             return Response({"detail": "ユーザーが見つかりません"}, status=404)
-        other = members[user_id]
-        obj = Block.objects.filter(blocker=me, blocked=other).first()
-        if obj:
-            obj.delete()
-            return Response({"ok": True, "blocked": False})
-        Block.objects.create(blocker=me, blocked=other)
-        return Response({"ok": True, "blocked": True})
-
+        return Response({"ok": True, "blocked": blocked})
 
     @transaction.atomic
     def delete(self, request, user_id):

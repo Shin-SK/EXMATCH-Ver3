@@ -1,40 +1,64 @@
 # payments/api_views.py
+from collections.abc import Mapping
 import stripe
 from django.conf import settings
 from rest_framework.views import APIView
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework import status
 
 # 既存の価格テーブルを使い回し
 from .models import Payment
-from .views import PLAN_PRICE, OPTION_PRICE, OPTION_PRICE_HALF, checkout_metadata
+from .views import PLAN_INFO, OPTION_MONTHS, CheckoutPricesUnavailable, checkout_line_items, checkout_metadata
+
+def checkout_offer_version():
+    return f"{int(settings.CAMPAIGN_BONUS_ACTIVE)}-{int(settings.OPTION_DISCOUNT_ACTIVE)}"
+
 
 class PaymentsCheckoutAPI(APIView):
     permission_classes = [IsAuthenticated]
 
+    def get_permissions(self):
+        if self.request.method in {"GET", "HEAD"}:
+            return [AllowAny()]
+        return super().get_permissions()
+
+    def get(self, request):
+        return Response({
+            "bonus_months": {
+                plan: info["bonus"] if settings.CAMPAIGN_BONUS_ACTIVE else 0
+                for plan, info in PLAN_INFO.items()
+            },
+            "option_discount": settings.OPTION_DISCOUNT_ACTIVE,
+            "version": checkout_offer_version(),
+        })
+
     def post(self, request):
         if not settings.STRIPE_SECRET_KEY:
             return Response({"detail": "現在、お支払いはご利用いただけません。"}, status=503)
+        if not isinstance(request.data, Mapping):
+            return Response({"detail": "購入内容を確認してください。"}, status=status.HTTP_400_BAD_REQUEST)
+        offer_version = request.data.get("offer_version")
+        if offer_version is not None and offer_version != checkout_offer_version():
+            return Response({"detail": "購入条件が変更されました。"}, status=status.HTTP_409_CONFLICT)
         stripe.api_key = settings.STRIPE_SECRET_KEY
 
         plan = request.data.get("plan")
         options = request.data.get("options") or []
         if isinstance(options, str):
             options = [options]
-        if not isinstance(plan, str) or plan not in PLAN_PRICE:
+        if not isinstance(plan, str) or plan not in PLAN_INFO:
             return Response({"detail": "invalid plan"}, status=status.HTTP_400_BAD_REQUEST)
 
-        line_items = [{"price": PLAN_PRICE[plan], "quantity": 1}]
-
-        # 割引中はハーフのテーブルを使用
-        opt_table = OPTION_PRICE_HALF if getattr(settings, "OPTION_DISCOUNT_ACTIVE", False) else OPTION_PRICE
         if not isinstance(options, list) or len(options) > 1 or any(
-            not isinstance(opt, str) or opt not in opt_table for opt in options
+            not isinstance(opt, str) or opt not in OPTION_MONTHS for opt in options
         ):
             return Response({"detail": "invalid option"}, status=status.HTTP_400_BAD_REQUEST)
-        for opt in options:
-            line_items.append({"price": opt_table[opt], "quantity": 1})
+        option = options[0] if options else None
+        try:
+            line_items = checkout_line_items(plan, option)
+        except CheckoutPricesUnavailable:
+            return Response({"detail": "現在、お支払いはご利用いただけません。"}, status=503)
 
         session = stripe.checkout.Session.create(
             mode="payment",
@@ -44,7 +68,7 @@ class PaymentsCheckoutAPI(APIView):
             line_items=line_items,
             success_url=f"{settings.FRONTEND_BASE_URL}/plan/success?session_id={{CHECKOUT_SESSION_ID}}",
             cancel_url=f"{settings.FRONTEND_BASE_URL}/plan/checkout",
-            metadata=checkout_metadata(plan, options[0] if options else None),
+            metadata=checkout_metadata(plan, option),
         )
         return Response({"url": session.url}, status=status.HTTP_201_CREATED)
 

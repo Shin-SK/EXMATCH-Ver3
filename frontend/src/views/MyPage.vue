@@ -25,7 +25,8 @@ const likesTop = ref([])
 const likeCount = ref(0)
 const likesSentTop = ref([])
 const likesSentCount = ref(0)
-const completeness = ref({ percent: 0, answered: 0, total: 0 })
+const fields = ref([])
+const customValues = ref({})
 const loading = ref(true)
 const err = ref('')
 const activeTab = ref('matched')  // navタブの選択状態
@@ -45,7 +46,7 @@ onMounted(async () => {
   loading.value = true
   recoLoading.value = true
   try {
-    const [meData, mData, lData, lSentData, fields, custom, recoItems] = await Promise.all([
+    const [meData, mData, lData, lSentData, fieldData, custom, recoItems] = await Promise.all([
       fetchMe(),
       fetchMatches(1),
       fetchLikesReceived(1),
@@ -56,11 +57,8 @@ onMounted(async () => {
     ])
     me.value = meData
 
-    // 必須項目の充足率計算用
-    const fieldsArr = Array.isArray(fields) ? fields : (fields?.results ?? [])
-    const customObj = Array.isArray(custom)
-      ? Object.fromEntries(custom.map(x => [x.field_key, x.value]))
-      : (custom || {})
+    fields.value = fieldData?.items ?? []
+    customValues.value = custom?.values ?? {}
 
     // --- マッチ相手：Profile(フラット)をストアへ取り込み → 参照を統一 ---
     const partners = (mData.results || []).map(r => r.partner).filter(Boolean)
@@ -76,12 +74,6 @@ onMounted(async () => {
     likesSentCount.value = (lSentData?.count ?? (lSentData.results?.length || 0))
     likesSentTop.value = (lSentData.results || []).slice(0, 6)
     profiles.ingestList(likesSentTop.value.map(x => x.to_user).filter(Boolean))
-
-    // --- プロフ充実度 ---
-    const reqKeys  = fieldsArr.filter(f => f.required).map(f => f.field_key)
-    const answered = reqKeys.filter(k => !!customObj[k]).length
-    const total    = reqKeys.length || 1
-    completeness.value = { percent: Math.round((answered/total)*100), answered, total }
 
     // --- おすすめ：items をそのまま保持（compat_score/compat_reasons を残す） ---
     recos.value = recoItems
@@ -110,7 +102,7 @@ onMounted(async () => {
       <section class="profile mb-0" v-if="me">
         <ProfileCard :user="me" :editable="true" :edit-to="href" :show-pairs="false" />
         <div class="first-area row g-1 border-top border-bottom py-3 mx-0">
-          <div class="col-4">
+          <div class="col-6">
             <div class="lciq-box area d-flex flex-column align-items-center flex-column h-100">
               <div class="box numb position-relative">
                 <div class="fw-bold p-2" style="font-size: 2rem;">{{ me.lciq_score ?? me.lciq ?? '-' }}</div>
@@ -128,7 +120,7 @@ onMounted(async () => {
               </div>
             </div>
           </div>
-          <div class="col-4">
+          <div class="col-6">
             <div class="like-box area d-flex flex-column align-items-center flex-column h-100">
               <div class="numb position-relative df-center">
                 <div class="fw-bold p-2" style="font-size: 2rem;">{{ likeCount }}</div>
@@ -145,30 +137,12 @@ onMounted(async () => {
               </div>
             </div>
           </div>
-          <div class="col-4">
-            <div class="area d-flex flex-column align-items-center flex-column h-100">
-              <div class="numb position-relative df-center">
-                <div class="fw-bold p-2" style="font-size: 2rem;">{{ completeness.percent }}<span style="font-size: 1rem;">%</span></div>
-                <router-link
-                  class="position-absolute"
-                  :to="{ name:'profile-edit' }"
-                    aria-label="プロフィールを編集"
-                  style="top: -8px; right: -8px;">
-                  <IconPencil :size="16" />
-                </router-link>
-              </div>
-              <div class="df-start flex-column gap-1">
-                <div class="fw-bold small lh-1">プロフ充実度</div>
-                <div class="point">{{ completeness.answered }} / {{ completeness.total }}</div>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 
 
       <section class="checklist mb-0">
-        <ProfileChecklist />
+        <ProfileChecklist :me="me" :fields="fields" :custom-values="customValues" />
       </section>
 
       <!-- あおいさんのおすすめ -->

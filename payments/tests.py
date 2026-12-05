@@ -112,3 +112,82 @@ class WebhookIdempotencyTestCase(TestCase):
         self.assertEqual(result.status_code, 200)
         self.user.userprofile.refresh_from_db()
         self.assertGreaterEqual(self.user.userprofile.plan_expiry, before + relativedelta(months=4))
+
+
+class CheckoutOfferTestCase(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
+        self.client.force_authenticate(User.objects.create_user(username="offer-member"))
+        self.url = "/api/payments/checkout/"
+
+    def test_guest_can_read_offers_but_cannot_create_checkout(self):
+        from rest_framework.test import APIClient
+
+        guest = APIClient()
+        self.assertEqual(guest.get(self.url).status_code, 200)
+        self.assertEqual(guest.post(self.url, {"plan": "standard_3m"}).status_code, 401)
+
+    @override_settings(CAMPAIGN_BONUS_ACTIVE=False, OPTION_DISCOUNT_ACTIVE=False)
+    def test_catalog_reflects_disabled_promotions(self):
+        offer = self.client.get(self.url).data
+        self.assertEqual(offer["version"], "0-0")
+        self.assertEqual(offer["bonus_months"]["standard_3m"], 0)
+        self.assertFalse(offer["option_discount"])
+
+    @override_settings(STRIPE_SECRET_KEY="sk_test_fixture", CAMPAIGN_BONUS_ACTIVE=False, OPTION_DISCOUNT_ACTIVE=True)
+    @patch("payments.api_views.stripe.checkout.Session.create")
+    def test_stale_promotion_is_rejected_before_creating_session(self, create_session):
+        response = self.client.post(
+            self.url, {"plan": "standard_3m", "offer_version": "1-1"}, format="json",
+        )
+        self.assertEqual(response.status_code, 409)
+        create_session.assert_not_called()
+
+    @override_settings(STRIPE_SECRET_KEY="sk_test_fixture", CAMPAIGN_BONUS_ACTIVE=True, OPTION_DISCOUNT_ACTIVE=False)
+    @patch("payments.api_views.stripe.checkout.Session.create")
+    def test_current_offer_matches_the_requested_stripe_price_and_entitlement(self, create_session):
+        from payments.views import OPTION_PRICE
+
+        create_session.return_value.url = "https://example.test/checkout"
+        offer = self.client.get(self.url).data
+        self.assertEqual(offer["bonus_months"]["standard_3m"], 1)
+        response = self.client.post(
+            self.url,
+            {"plan": "standard_3m", "options": ["plus_3m"], "offer_version": offer["version"]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(create_session.call_args.kwargs["metadata"]["plan_months"], "4")
+        self.assertEqual(create_session.call_args.kwargs["line_items"][1]["price"], OPTION_PRICE["plus_3m"])
+
+    @override_settings(STRIPE_SECRET_KEY="sk_live_fixture", STRIPE_PRICE_IDS={})
+    @patch("payments.api_views.stripe.checkout.Session.create")
+    def test_live_checkout_requires_configured_price_ids(self, create_session):
+        response = self.client.post(self.url, {"plan": "standard_3m"}, format="json")
+        self.assertEqual(response.status_code, 503)
+        create_session.assert_not_called()
+
+    @override_settings(
+        STRIPE_SECRET_KEY="sk_live_fixture",
+        STRIPE_PRICE_IDS={"standard_3m": "price_live_plan", "plus_3m_half": "price_live_discount"},
+        OPTION_DISCOUNT_ACTIVE=True,
+    )
+    @patch("payments.api_views.stripe.checkout.Session.create")
+    def test_live_checkout_uses_configured_plan_and_discount_price_ids(self, create_session):
+        create_session.return_value.url = "https://example.test/checkout"
+        response = self.client.post(
+            self.url, {"plan": "standard_3m", "options": ["plus_3m"]}, format="json",
+        )
+        self.assertEqual(response.status_code, 201)
+        items = create_session.call_args.kwargs["line_items"]
+        self.assertEqual([item["price"] for item in items], ["price_live_plan", "price_live_discount"])
+
+    @override_settings(FRONTEND_BASE_URL="https://frontend.example.test")
+    def test_legacy_checkout_link_uses_the_current_plan_page(self):
+        self.client.force_login(User.objects.get(username="offer-member"))
+        response = self.client.get("/payments/paymentform/")
+        self.assertRedirects(
+            response, "https://frontend.example.test/plan/checkout", fetch_redirect_response=False,
+        )

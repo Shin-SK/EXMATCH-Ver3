@@ -166,6 +166,19 @@ def lock_members(*member_ids):
 
 
 @transaction.atomic
+def toggle_member_block(blocker_id, target_id):
+    members = lock_members(blocker_id, target_id)
+    if blocker_id not in members or target_id not in members:
+        raise get_user_model().DoesNotExist
+    block = Block.objects.filter(blocker_id=blocker_id, blocked_id=target_id).first()
+    if block:
+        block.delete()
+        return False
+    Block.objects.create(blocker_id=blocker_id, blocked_id=target_id)
+    return True
+
+
+@transaction.atomic
 def register_like(sender, receiver):
     members = lock_members(sender.pk, receiver.pk)
     if sender.pk == receiver.pk or len(members) != 2 or conversation_is_blocked(sender, receiver):

@@ -279,7 +279,8 @@ watch(() => route.params.uid, async (v) => {
 
     <div v-if="sendDenial" class="alert alert-info my-3">
       {{ ERR_MAP[sendDenial] || 'この相手にメッセージを送ることはできません。' }}
-      <router-link v-if="sendDenial === 'IDENTITY_REQUIRED'" :to="{ name: 'profile-edit' }">本人確認へ</router-link>
+      <router-link v-if="sendDenial === 'IDENTITY_REQUIRED'" :to="{ name: 'profile-edit', hash: '#verification' }">本人確認へ</router-link>
+      <router-link v-else-if="sendDenial === 'FIRST_MESSAGE_ONLY'" :to="{ name: 'plan-checkout' }">プランを見る</router-link>
     </div>
     <div v-else class="mt-3 position-relative">
       <textarea
@@ -288,6 +289,7 @@ watch(() => route.params.uid, async (v) => {
         style="border-radius: 100px; border: none;"
         v-model="text"
         placeholder="メッセージを入力"
+        aria-label="メッセージを入力"
         @keydown="onKeydown"
         @compositionstart="composing = true"
         @compositionend="composing = false"

@@ -155,7 +155,7 @@ watch(() => route.params.uid, v => { uid.value = String(v); load() })
 
       <!-- 通報・ブロック -->
       <div class="d-flex justify-content-center align-items-center gap-2 mb-2">
-        <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="collapse" data-bs-target="#reportBox">
+        <button class="btn btn-outline-secondary btn-sm" data-bs-toggle="collapse" data-bs-target="#reportBox" aria-controls="reportBox" aria-expanded="false">
           <IconAlertTriangle :size="16" /><span class="ms-1">通報</span>
         </button>
         <button class="btn btn-outline-secondary btn-sm" :disabled="sendingBlock" @click="doToggleBlock">
@@ -168,14 +168,14 @@ watch(() => route.params.uid, v => { uid.value = String(v); load() })
         <p v-if="reportComplete" role="status">通報を受け付けました。</p>
         <form v-else @submit.prevent="submitReport" class="report-form">
           <div class="mb-2">
-            <label class="form-label fs-6">理由</label>
-            <select v-model="report.reason" class="form-select" required>
+            <label for="report-reason" class="form-label fs-6">理由</label>
+            <select id="report-reason" v-model="report.reason" class="form-select" required>
               <option v-for="r in REASONS" :key="r.val" :value="r.val">{{ r.label }}</option>
             </select>
           </div>
           <div class="mb-2">
-            <label class="form-label fs-6">詳細 (任意)</label>
-            <textarea v-model="report.comment" class="form-control" rows="2"></textarea>
+            <label for="report-comment" class="form-label fs-6">詳細（任意）</label>
+            <textarea id="report-comment" v-model="report.comment" class="form-control" rows="2"></textarea>
           </div>
           <div class="form-check mb-2">
             <input id="anon" class="form-check-input" type="checkbox" v-model="report.anonymous">

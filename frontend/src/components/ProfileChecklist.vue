@@ -1,8 +1,7 @@
 <!-- src/components/ProfileChecklist.vue -->
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { fetchMe, fetchProfileFields, fetchMyCustomFields } from '@/api'
 import {
   IconChevronRight,
   IconCheck,
@@ -16,36 +15,25 @@ import {
 
 const router = useRouter()
 
-const loading = ref(true)
-const me = ref(null)
-const fields = ref([])
-const customVals = ref({})
-
-const REQUIRED_FIXED = ['nickname','gender','main_area','sexual_object_pref','lciq_score','date_of_birth']
-
-async function loadAll(){
-  loading.value = true
-  try{
-    const [m, defs, vals] = await Promise.all([fetchMe(), fetchProfileFields(), fetchMyCustomFields()])
-    me.value = m
-    fields.value = Array.isArray(defs?.items) ? defs.items : (defs?.results || [])
-    customVals.value = vals?.values || {}
-  } finally { loading.value = false }
-}
-onMounted(loadAll)
+const props = defineProps({
+  me: { type: Object, required: true },
+  fields: { type: Array, required: true },
+  customValues: { type: Object, required: true },
+})
+const REQUIRED_FIXED = ['nickname', 'gender', 'main_area', 'sexual_object_pref', 'lciq_score', 'date_of_birth']
 
 const missingFixedCnt = computed(() => {
-  if (!me.value) return 0
+  if (!props.me) return 0
   return REQUIRED_FIXED.reduce((n,k)=>{
-    const v = me.value[k]
+    const v = props.me[k]
     return n + (v==null || String(v).trim()==='' ? 1 : 0)
   },0)
 })
 const missingCustomCnt = computed(()=>{
-  const req = fields.value.filter(f=>!!f.required)
+  const req = props.fields.filter(f=>!!f.required)
   if (!req.length) return 0
   return req.reduce((n,f)=>{
-    const raw = customVals.value[f.field_key]
+    const raw = props.customValues[f.field_key]
     const val = raw==null ? '' : String(raw).trim()
     return n + (val ? 0 : 1)
   },0)
@@ -54,15 +42,15 @@ const missingTotal = computed(()=> missingFixedCnt.value + missingCustomCnt.valu
 const allFilled    = computed(()=> missingTotal.value === 0)
 
 const isStandard = computed(()=>{
-  const p = me.value?.plan
-  const exp = me.value?.plan_expiry ? new Date(me.value.plan_expiry) : null
+  const p = props.me?.plan
+  const exp = props.me?.plan_expiry ? new Date(props.me.plan_expiry) : null
   return p==='standard' && exp && exp > new Date()
 })
 const plusFilled = computed(()=>{
-  const plusDefs = fields.value.filter(f=>f.category==='plus')
+  const plusDefs = props.fields.filter(f=>f.category==='plus')
   if (!plusDefs.length) return true
   return plusDefs.some(f=>{
-    const raw = customVals.value[f.field_key]
+    const raw = props.customValues[f.field_key]
     const val = raw==null ? '' : String(raw).trim()
     return !!val
   })
@@ -73,20 +61,20 @@ const tasks = computed(() => [
   {
     key: 'verify',
     icon: IconShieldCheck,
-    title: 'ぼかしを外す',
+    title: '本人確認を済ませる',
     sub: '本人確認書類を提出',
-    done: !!me.value?.id_doc_verified,
-    detail: '本人確認をするとプロフィール画像のボカシが外れ、いいねやメッセージのやり取りができるようになります。',
-    ctaLabel: '提出する',
-    to: '/profile/edit',
+    done: !!props.me?.id_doc_verified,
+    detail: 'マッチが成立し、身分証明書が承認されると、メッセージを送れるようになります。',
+    ctaLabel: '書類の提出へ',
+    to: { name: 'profile-edit', hash: '#verification' },
   },
   {
     key: 'lciq',
     icon: IconChartBar,
     title: 'マッチ率を上げる',
     sub: 'LCIQ診断を登録',
-    done: !!me.value?.lciq_image_url,
-    detail: '6つの恋愛力を分析して、あなたの恋愛偏差値©︎をスコアリング。診断するとマッチ率がぐっと上がります。',
+    done: !!props.me?.lciq_image_url,
+    detail: '6つの恋愛力を分析して、あなたの恋愛偏差値©︎をスコアリング。診断結果をプロフィールに登録できます。',
     ctaLabel: '診断について見る',
     to: '/h2lciq',
   },
@@ -113,10 +101,10 @@ const tasks = computed(() => [
   {
     key: 'standard',
     icon: IconCrown,
-    title: '制限なく使う',
+    title: 'メッセージを続ける',
     sub: 'スタンダード会員になる',
     done: isStandard.value,
-    detail: 'すべての機能が制限なしで使えるようになります。わずらわしいポイントやメッセージ制限はありません。',
+    detail: '本人確認の承認後、マッチしたお相手に2通目以降のメッセージを送れます。',
     ctaLabel: 'プランを見る',
     to: '/plan/checkout',
   },
@@ -170,7 +158,7 @@ function goTask () {
 </script>
 
 <template>
-  <div v-if="!loading && me" class="profile-checklist">
+  <div class="profile-checklist">
     <!-- 進捗ヘッダー（アコーディオントリガー） -->
     <button type="button" class="checklist-header" :aria-expanded="expanded" @click="toggle">
       <div class="ring-wrap">
@@ -189,10 +177,10 @@ function goTask () {
         </div>
       </div>
       <div class="header-text">
-        <div class="fw-bold">プロフィール充実度</div>
+        <div class="fw-bold">利用ガイド</div>
         <div class="small text-muted">
-          <template v-if="doneCount === totalCount">すべて完了！素晴らしい 🎉</template>
-          <template v-else>あと <strong>{{ totalCount - doneCount }}</strong> 個でコンプリート</template>
+          <template v-if="doneCount === totalCount">すべて確認済み</template>
+          <template v-else>残り <strong>{{ totalCount - doneCount }}</strong> 項目</template>
         </div>
       </div>
       <IconChevronDown :size="20" class="header-chevron" :class="{ open: expanded }" />
@@ -206,22 +194,18 @@ function goTask () {
       @leave="onLeave"
     >
     <ul v-show="expanded" class="task-list">
-      <li
-        v-for="t in tasks"
-        :key="t.key"
-        class="task-item"
-        :class="{ done: t.done }"
-        @click="openTask(t)"
-      >
-        <div class="task-icon">
-          <IconCheck v-if="t.done" :size="18" />
-          <component v-else :is="t.icon" :size="18" />
-        </div>
-        <div class="task-title">
-          <div>{{ t.title }}</div>
-          <div class="task-sub small text-muted">{{ t.sub }}</div>
-        </div>
-        <IconChevronRight v-if="!t.done" :size="18" class="task-chevron" />
+      <li v-for="t in tasks" :key="t.key">
+        <button type="button" class="task-item" :class="{ done: t.done }" :disabled="t.done" @click="openTask(t)">
+          <div class="task-icon">
+            <IconCheck v-if="t.done" :size="18" />
+            <component v-else :is="t.icon" :size="18" />
+          </div>
+          <div class="task-title">
+            <div>{{ t.title }}</div>
+            <div class="task-sub small text-muted">{{ t.sub }}</div>
+          </div>
+          <IconChevronRight v-if="!t.done" :size="18" class="task-chevron" />
+        </button>
       </li>
     </ul>
     </Transition>
@@ -336,6 +320,10 @@ function goTask () {
   to { opacity: 1; transform: translateY(0); }
 }
 .task-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
   display: flex;
   align-items: center;
   gap: 12px;

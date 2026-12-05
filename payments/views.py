@@ -8,7 +8,7 @@ from django.conf import settings
 from django.views.decorators.csrf import csrf_exempt
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import get_user_model
-from django.shortcuts import render, redirect
+from django.shortcuts import redirect
 from .models import Payment, ProcessedWebhookEvent
 from core.models import UserProfile
 from django.utils import timezone
@@ -49,6 +49,29 @@ OPTION_PRICE_HALF = {
     "plus_6m":  "price_1RULhKF2VxVQdhvz3qapsGo4",
     "plus_12m": "price_1RULhqF2VxVQdhvzimcNHgte",
 }
+
+
+class CheckoutPricesUnavailable(Exception):
+    pass
+
+
+def checkout_line_items(plan, option=None):
+    test_mode = (settings.STRIPE_SECRET_KEY or "").startswith(("sk_test_", "rk_test_"))
+    products = [(plan, PLAN_PRICE[plan])]
+    if option:
+        if settings.OPTION_DISCOUNT_ACTIVE:
+            products.append((f"{option}_half", OPTION_PRICE_HALF[option]))
+        else:
+            products.append((option, OPTION_PRICE[option]))
+
+    prices = []
+    for key, sandbox_id in products:
+        configured_id = settings.STRIPE_PRICE_IDS.get(key)
+        price_id = configured_id or (sandbox_id if test_mode else "")
+        if not price_id.startswith("price_"):
+            raise CheckoutPricesUnavailable
+        prices.append({"price": price_id, "quantity": 1})
+    return prices
 
 
 def checkout_metadata(plan, option=None):
@@ -152,7 +175,7 @@ def create_checkout_session(request):
     stripe.api_key = settings.STRIPE_SECRET_KEY
 
     if request.method != "POST":
-        return render(request, "payments/checkout_form.html")
+        return redirect(f"{settings.FRONTEND_BASE_URL}/plan/checkout")
 
     if not settings.STRIPE_SECRET_KEY:
         return HttpResponse("現在、お支払いはご利用いただけません。", status=503)
@@ -160,25 +183,12 @@ def create_checkout_session(request):
     plan   = request.POST.get("plan")            # 例: standard_3m
     option = request.POST.get("option") or None  # 例: plus_3m
 
-    # ──① line_items にプラン価格を追加 ─────────────────────
-    line_items = []
-    plan_price_id = PLAN_PRICE.get(plan)
-    if not plan_price_id:
-        return HttpResponseBadRequest("Unknown plan")
-    line_items.append({"price": plan_price_id, "quantity": 1})
-
-    # ──② ★ここだけ差し替え★  オプション価格テーブルを決定
-    opt_table = (
-        OPTION_PRICE_HALF if getattr(settings, "OPTION_DISCOUNT_ACTIVE", False)
-        else OPTION_PRICE
-    )
-
-    if option:
-        opt_price_id = opt_table.get(option)
-        if opt_price_id:
-            line_items.append({"price": opt_price_id, "quantity": 1})
-
-    # ──③ 以降は元のまま ──────────────────────────────────
+    if plan not in PLAN_INFO or (option and option not in OPTION_MONTHS):
+        return HttpResponseBadRequest("Unknown checkout product")
+    try:
+        line_items = checkout_line_items(plan, option)
+    except CheckoutPricesUnavailable:
+        return HttpResponse("現在、お支払いはご利用いただけません。", status=503)
 
     session = stripe.checkout.Session.create(
         mode="payment",

@@ -4,7 +4,7 @@ import { computed } from 'vue'
 import Avatar from '@/components/Avatar.vue'
 import { Splide, SplideSlide } from '@splidejs/vue-splide'
 import '@splidejs/splide/css'
-import { IconCheck } from '@tabler/icons-vue'
+import { IconCheck, IconUser } from '@tabler/icons-vue'
 
 const props = defineProps({
   user: { type: Object, required: true },
@@ -18,7 +18,7 @@ const props = defineProps({
 
 const emit = defineEmits(['like','message','open'])
 
-const name = computed(() => props.user?.nickname || props.user?.username || '???')
+const name = computed(() => props.user?.nickname || props.user?.username || '会員')
 const area = computed(() => props.user?.main_area || '')
 const bio  = computed(() => props.user?.bio || '')
 const lciqScore = computed(() => props.user?.lciq_score ?? null)
@@ -57,15 +57,20 @@ const href = computed(() => props.linkTo || `/users/${props.user?.id}`)
         <SplideSlide>
           <div class="media media--avatar">
             <Avatar
+              v-if="$avatar.user(user)"
               :src="$avatar.user(user)"
               mode="block"
               ratio="4/3"
               fit="cover"
               radius="none"
-              :to="`/users/${user.id}`"
+              :to="href"
+              :aria-label="`${name}さんのプロフィール`"
               class="check-badge"
               :class="badge ? `check-badge--${badge}` : 'check-badge--none'"
             />
+            <router-link v-else :to="href" class="avatar-placeholder" :aria-label="`${name}さんのプロフィール`">
+              <IconUser :size="56" :stroke="1.25" aria-hidden="true" />
+            </router-link>
           </div>
         </SplideSlide>
 
@@ -171,6 +176,14 @@ const href = computed(() => props.linkTo || `/users/${props.user?.id}`)
 
 
 .media--avatar { position: relative; }
+.avatar-placeholder {
+  display: grid;
+  place-items: start center;
+  padding-top: 25px;
+  min-height: 150px;
+  color: #52728a;
+  background: #eaf1f5;
+}
 .lciq-blur :deep(img){
   filter: blur(10px) saturate(.9);
   transform: scale(1.02);

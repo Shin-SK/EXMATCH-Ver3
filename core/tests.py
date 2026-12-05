@@ -493,6 +493,40 @@ class LegacyVerificationMigrationTests(TestCase):
             self.assertEqual(VerificationDocument.objects.filter(submission=submission).count(), 1)
 
 
+    def test_purge_handles_duplicate_identity_references_and_preserves_other_members(self):
+        from tempfile import TemporaryDirectory
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import FileSystemStorage
+
+        owner = User.objects.create_user(username="dual-reference")
+        other = User.objects.create_user(username="other-reference")
+        field = VerificationSubmission._meta.get_field("image")
+        with TemporaryDirectory() as directory:
+            storage = FileSystemStorage(location=directory)
+            profile_field = UserProfile._meta.get_field("id_doc_image")
+            with patch.object(field, "storage", storage), patch.object(profile_field, "storage", storage):
+                submission = VerificationSubmission.objects.create(user=owner, doc_type="identify")
+                source = BytesIO()
+                Image.new("RGB", (90, 60), "white").save(source, format="PNG")
+                submission.image.save("dual-reference.png", ContentFile(source.getvalue()))
+                name = submission.image.name
+                UserProfile.objects.filter(user=owner).update(id_doc_image=name)
+                call_command("migrate_verification_documents", copy=True, stdout=StringIO())
+
+                UserProfile.objects.filter(user=other).update(id_doc_image=name)
+                with self.assertRaises(CommandError):
+                    call_command("migrate_verification_documents", purge=True, stdout=StringIO())
+                self.assertTrue(storage.exists(name))
+
+                UserProfile.objects.filter(user=other).update(id_doc_image="")
+                call_command("migrate_verification_documents", purge=True, stdout=StringIO())
+                submission.refresh_from_db()
+                owner.userprofile.refresh_from_db()
+                self.assertFalse(submission.image)
+                self.assertFalse(owner.userprofile.id_doc_image)
+                self.assertFalse(storage.exists(name))
+
+
 class ReportPrivacyTestCase(TestCase):
     def test_anonymous_reports_are_moderated_and_deduplicated_without_disclosure(self):
         reporter = User.objects.create_user(username="report-source")
@@ -661,3 +695,61 @@ class OperationsReviewTestCase(TestCase):
             submission.refresh_from_db()
             self.assertEqual(submission.status, state)
             self.assertEqual(submission.reviewer, self.reviewer if state == "approved" else None)
+
+
+class ContactDeliveryTestCase(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+        self.payload = {
+            "name": "画面確認",
+            "email": "review@example.test",
+            "subject": "bug",
+            "message": "テスト問い合わせ",
+        }
+
+    @patch("core.api_contact.EmailMessage.send", side_effect=[1, OSError("mail error")])
+    def test_receipt_failure_does_not_reject_accepted_contact(self, send):
+        response = self.client.post("/api/contact/", self.payload, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"ok": True, "receipt_sent": False})
+        self.assertEqual(send.call_count, 2)
+
+    @patch("core.api_contact.EmailMessage.send", return_value=0)
+    def test_unaccepted_contact_does_not_send_receipt(self, send):
+        response = self.client.post("/api/contact/", self.payload, format="json")
+        self.assertEqual(response.status_code, 503)
+        send.assert_called_once()
+
+    @override_settings(EMAIL_BACKEND="post_office.EmailBackend")
+    def test_queue_accepts_both_messages_without_claiming_delivery(self):
+        from post_office.models import Email
+
+        response = self.client.post("/api/contact/", self.payload, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"ok": True, "receipt_sent": False})
+        self.assertEqual(Email.objects.count(), 2)
+
+
+class LegacyModerationTestCase(TestCase):
+    def setUp(self):
+        self.member = User.objects.create_user(username="legacy-moderator")
+        self.target = User.objects.create_user(username="legacy-target")
+        self.client.force_login(self.member)
+
+    def test_block_requires_a_post_and_shares_api_state(self):
+        url = f"/block/{self.target.pk}/"
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertFalse(Block.objects.filter(blocker=self.member).exists())
+        self.assertTrue(self.client.post(url).json()["blocked"])
+        api_client = APIClient()
+        api_client.force_authenticate(self.member)
+        response = api_client.post(f"/api/block/{self.target.pk}/toggle/")
+        self.assertFalse(response.json()["blocked"])
+
+    def test_report_rejects_missing_and_invalid_input(self):
+        url = "/reports/create/"
+        self.assertEqual(self.client.post(url).status_code, 400)
+        self.assertEqual(self.client.post(url, {"user_id": self.member.pk, "reason": "abuse"}).status_code, 400)
+        self.assertEqual(self.client.post(url, {"user_id": self.target.pk, "reason": "unknown"}).status_code, 400)
+        self.assertFalse(Report.objects.exists())

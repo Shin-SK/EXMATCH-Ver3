@@ -1,5 +1,6 @@
 from collections import Counter
 
+from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Q
@@ -42,6 +43,8 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def process_source(self, model, pk, field_name, *, purge):
+        user_id = model.objects.values_list("user_id", flat=True).get(pk=pk)
+        get_user_model().objects.select_for_update().get(pk=user_id)
         obj = model.objects.select_for_update().select_related("user").get(pk=pk)
         legacy = getattr(obj, field_name)
         if not legacy:
@@ -74,11 +77,26 @@ class Command(BaseCommand):
             used_by_profile = UserProfile.objects.filter(
                 Q(profile_image=legacy.name) | Q(lciq_image=legacy.name)
             ).exists()
-            if submissions.exists() or profiles.exists() or used_by_profile or ProfilePhoto.objects.filter(image=legacy.name).exists():
+            # The same member can have an identity submission and an old profile
+            # field pointing to the very same file.
+            same_submission = submissions.filter(
+                pk=submission.pk, doc_type=VerificationSubmission.DocType.IDENTIFY,
+            )
+            same_profile = profiles.filter(user_id=user_id, deleted_at__isnull=True)
+            if submission.doc_type != VerificationSubmission.DocType.IDENTIFY:
+                same_profile = profiles.none()
+            if (
+                submissions.exclude(pk__in=same_submission.values("pk")).exists()
+                or profiles.exclude(pk__in=same_profile.values("pk")).exists()
+                or used_by_profile
+                or ProfilePhoto.objects.filter(image=legacy.name).exists()
+            ):
                 return "shared"
             deleted = legacy.storage.delete(legacy.name)
             if deleted is False or legacy.storage.exists(legacy.name):
                 return "error"
+            same_submission.update(image="")
+            same_profile.update(id_doc_image="")
             model.objects.filter(pk=pk).update(**{field_name: ""})
             return "purged"
 

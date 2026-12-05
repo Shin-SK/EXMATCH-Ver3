@@ -174,7 +174,9 @@ export const deleteVerification = (pk) =>
   api.delete(`verifications/${pk}/`).then(r => r.data)
 
 
-// ---- 決済（未実装なら後でURLを合わせて差し替え）----
+// ---- 決済 ----
+export const fetchCheckoutOffer = () =>
+  api.get('payments/checkout/').then(r => r.data)
 export const createCheckout = (payload) =>
   api.post('payments/checkout/', payload).then(r => r.data)
 

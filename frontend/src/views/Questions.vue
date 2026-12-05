@@ -10,6 +10,7 @@ const router = useRouter()
 const fields = ref([])
 const plusFields = ref([])
 const vals = ref({})
+const savedValues = {}
 const loading = ref(true)
 const saving = ref({})
 const err = ref('')
@@ -31,7 +32,8 @@ onMounted(async () => {
 
     const customVals = custom?.values || {}
     for (const f of all) {
-      vals.value[f.field_key] = customVals[f.field_key] ?? ''
+      savedValues[f.field_key] = customVals[f.field_key] ?? ''
+      vals.value[f.field_key] = savedValues[f.field_key]
     }
 
     // 最初の未回答質問を自動で開く
@@ -62,20 +64,21 @@ async function onSelect(fieldKey) {
   saving.value = { ...saving.value, [fieldKey]: true }
   err.value = ''
 
-  // 回答直後に次の質問へ進む
-  const currentIndex = fields.value.findIndex(f => f.field_key === fieldKey)
-  const nextField = fields.value[currentIndex + 1]
-  if (nextField) {
-    openKey.value = nextField.field_key
-    await nextTick()
-    const el = itemRefs.value[nextField.field_key]
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-
+  const answer = vals.value[fieldKey]
   try {
-    await updateMyCustomFields({ [fieldKey]: vals.value[fieldKey] })
+    await updateMyCustomFields({ [fieldKey]: answer })
+    savedValues[fieldKey] = answer
+
+    const currentIndex = fields.value.findIndex(f => f.field_key === fieldKey)
+    const nextField = fields.value[currentIndex + 1]
+    if (nextField && openKey.value === fieldKey) {
+      openKey.value = nextField.field_key
+      await nextTick()
+      itemRefs.value[nextField.field_key]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
   } catch {
-    err.value = '保存に失敗しました'
+    vals.value[fieldKey] = savedValues[fieldKey]
+    err.value = '回答を保存できませんでした。もう一度選択してください。'
   } finally {
     saving.value = { ...saving.value, [fieldKey]: false }
   }
@@ -93,7 +96,7 @@ async function onSelect(fieldKey) {
     <div v-if="loading" class="text-center py-5 text-muted">Loading...</div>
 
     <template v-else>
-      <div v-if="err" class="alert alert-danger">{{ err }}</div>
+      <div v-if="err" class="alert alert-danger" role="alert">{{ err }}</div>
 
       <!-- normalカテゴリ -->
       <div class="d-flex flex-column gap-2 mb-4">
@@ -133,6 +136,7 @@ async function onSelect(fieldKey) {
                   :id="`q-${f.field_key}-${i}`"
                   :value="c"
                   v-model="vals[f.field_key]"
+                  :disabled="saving[f.field_key]"
                   @change="onSelect(f.field_key)"
                 />
                 <label class="btn btn-outline-primary btn-sm" :for="`q-${f.field_key}-${i}`">

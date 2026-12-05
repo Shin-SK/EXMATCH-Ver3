@@ -39,7 +39,7 @@ $formBg: #f2f2f2;
                 padding: 16px;
                 appearance: none; /* デフォルトの矢印を非表示 */
                 -webkit-appearance: none; /* Safari用 */
-                background-image: url('../img/arrow.svg'); /* カスタム矢印画像 */
+                background-image: url('/img/arrow.svg'); /* カスタム矢印画像 */
                 background-repeat: no-repeat;
                 background-position: right 10px center;
                 background-size: 12px;

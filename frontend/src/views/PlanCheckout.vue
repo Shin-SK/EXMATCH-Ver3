@@ -1,9 +1,21 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { createCheckout } from '@/api'
+import { createCheckout, fetchCheckoutOffer } from '@/api'
 import { IconChevronsDown, IconCheck } from '@tabler/icons-vue'
 
-onMounted(() => { document.title = 'プラン購入' })
+const offer = ref(null)
+const offerError = ref('')
+
+async function loadOffer() {
+  offerError.value = ''
+  try {
+    offer.value = await fetchCheckoutOffer()
+  } catch {
+    offerError.value = '現在の購入条件を読み込めませんでした。'
+  }
+}
+
+onMounted(loadOffer)
 
 // —— 標準プラン ——
 const basePrice = 4500 // 1ヶ月の月額（比較基準）
@@ -15,11 +27,7 @@ const plans = [
     months: 3,
     perMonth: 3850,
     total: 11550,
-    discount: 14,
-    bonuses: [
-      { img: '/img/a-gel.png', text: '4,620円分<br>プレゼント' },
-      { head: 'オープニングキャンペーン', text: '1ヶ月分<br>プレゼント' }
-    ]
+    discount: 14
   },
   {
     key: 'standard_6m',
@@ -28,11 +36,7 @@ const plans = [
     perMonth: 3150,
     total: 18900,
     discount: 30,
-    recommended: true,
-    bonuses: [
-      { img: '/img/a-gel.png', text: '7,560円分<br>プレゼント' },
-      { head: 'オープニングキャンペーン', text: '2ヶ月分<br>プレゼント' }
-    ]
+    recommended: true
   },
   {
     key: 'standard_12m',
@@ -40,11 +44,7 @@ const plans = [
     months: 12,
     perMonth: 2450,
     total: 29400,
-    discount: 46,
-    bonuses: [
-      { img: '/img/a-gel.png', text: '11,760円分<br>プレゼント' },
-      { head: 'オープニングキャンペーン', text: '3ヶ月分<br>プレゼント' }
-    ]
+    discount: 46
   },
 ]
 const single = { key: 'standard_1m', title: '1ヶ月パック', months: 1, perMonth: 4500, total: 4500 }
@@ -52,12 +52,13 @@ const single = { key: 'standard_1m', title: '1ヶ月パック', months: 1, perMo
 const selectedPlan = ref('')
 
 // —— 追加オプション（プラスプロフィール）——
-const plusOptions = [
-  { key: 'plus_1m', label: '1ヶ月', price: 750, total: 750 },
-  { key: 'plus_3m', label: '3ヶ月', price: 750, total: 2250 },
-  { key: 'plus_6m', label: '6ヶ月', price: 750, total: 4500 },
-  { key: 'plus_12m', label: '12ヶ月', price: 750, total: 9000 },
-]
+const plusOptions = computed(() => [
+  { key: 'plus_1m', label: '1ヶ月', months: 1 },
+  { key: 'plus_3m', label: '3ヶ月', months: 3 },
+  { key: 'plus_6m', label: '6ヶ月', months: 6 },
+  { key: 'plus_12m', label: '12ヶ月', months: 12 },
+].map(option => ({ ...option, total: option.months * optionMonthlyPrice.value })))
+const optionMonthlyPrice = computed(() => offer.value?.option_discount ? 750 : 1500)
 const selectedPlus = ref('')
 
 // —— 計算 ——
@@ -69,7 +70,7 @@ const selectedPlanData = computed(() => {
 
 const selectedPlusData = computed(() => {
   if (!selectedPlus.value) return null
-  return plusOptions.find(o => o.key === selectedPlus.value)
+  return plusOptions.value.find(o => o.key === selectedPlus.value)
 })
 
 const orderTotal = computed(() => {
@@ -79,7 +80,7 @@ const orderTotal = computed(() => {
   return t
 })
 
-const canSubmit = computed(() => !!selectedPlan.value)
+const canSubmit = computed(() => !!offer.value && !!selectedPlan.value)
 const submitting = ref(false)
 const err = ref('')
 
@@ -93,7 +94,7 @@ async function submitCheckout() {
   err.value = ''
   try {
     const options = selectedPlus.value ? [selectedPlus.value] : []
-    const payload = { plan: selectedPlan.value, options }
+    const payload = { plan: selectedPlan.value, options, offer_version: offer.value.version }
     const res = await createCheckout(payload)
     const url = res?.url || res?.redirect_url
     if (url) {
@@ -102,7 +103,12 @@ async function submitCheckout() {
     }
     err.value = '購入画面を開けませんでした。時間をおいてお試しください。'
   } catch (e) {
-    console.error(e)
+    if (e?.response?.status === 409) {
+      offer.value = null
+      await loadOffer()
+      err.value = '購入条件が変更されました。内容を確認してから、もう一度お進みください。'
+      return
+    }
     err.value = e?.response?.status === 503
       ? '現在、お支払いはご利用いただけません。'
       : '購入画面を開けませんでした。時間をおいてお試しください。'
@@ -158,17 +164,10 @@ async function submitCheckout() {
               </div>
             </div>
 
-            <!-- 特典 -->
-            <div class="special">
-              <div class="item agel d-none" v-if="p.bonuses?.[0]">
-                <img :src="p.bonuses[0].img" alt="" />
-                <div class="text">
-                  <span v-html="p.bonuses[0].text"></span>
-                </div>
-              </div>
-              <div class="item opening" v-if="p.bonuses?.[1]">
-                <div class="head">{{ p.bonuses[1].head }}</div>
-                <div class="text" v-html="p.bonuses[1].text"></div>
+            <div v-if="offer?.bonus_months?.[p.key]" class="special">
+              <div class="item opening">
+                <div class="head">オープニングキャンペーン</div>
+                <div class="text">{{ offer.bonus_months[p.key] }}ヶ月分<br>プレゼント</div>
               </div>
             </div>
 
@@ -177,6 +176,7 @@ async function submitCheckout() {
                 type="radio"
                 name="plan"
                 :value="p.key"
+                :aria-label="p.title"
                 v-model="selectedPlan"
               />
               <IconCheck v-if="selectedPlan === p.key" :size="16" />
@@ -195,6 +195,7 @@ async function submitCheckout() {
                 type="radio"
                 name="plan"
                 :value="single.key"
+                :aria-label="single.title"
                 v-model="selectedPlan"
               />
               <IconCheck v-if="selectedPlan === single.key" :size="16" />
@@ -216,18 +217,18 @@ async function submitCheckout() {
 
         <div class="wrap">
           <!-- 左: 価格カード（割引表示） -->
-          <div class="price special">
-            <div class="normal">
+          <div v-if="offer" class="price special">
+            <div v-if="offer.option_discount" class="normal">
               <div class="numb">
                 1,500<span>円/月</span>
               </div>
             </div>
-            <div class="arrow">
+            <div v-if="offer.option_discount" class="arrow">
               <IconChevronsDown />
             </div>
             <div class="down">
-              <div class="off">50%<br>OFF</div>
-              <div class="numb">750<span>円/月</span></div>
+              <div v-if="offer.option_discount" class="off">50%<br>OFF</div>
+              <div class="numb">{{ formatPrice(optionMonthlyPrice) }}<span>円/月</span></div>
             </div>
           </div>
 
@@ -238,7 +239,7 @@ async function submitCheckout() {
         </div>
 
         <!-- カート（トグル選択） -->
-        <div class="cart">
+        <div v-if="offer" class="cart">
           <div class="items">
             <div
               v-for="opt in plusOptions"
@@ -251,17 +252,17 @@ async function submitCheckout() {
                 <span class="item-label">{{ opt.label }}</span>
                 <span class="item-price">{{ formatPrice(opt.total) }}円</span>
               </div>
-              <label class="select-btn plus" :class="{ active: selectedPlus === opt.key }" @click.stop>
-                <input
-                  type="radio"
-                  name="plus"
-                  :value="opt.key"
-                  :checked="selectedPlus === opt.key"
-                  @click="selectedPlus = selectedPlus === opt.key ? '' : opt.key"
-                />
+              <button
+                type="button"
+                class="select-btn plus"
+                :class="{ active: selectedPlus === opt.key }"
+                :aria-label="`プラスプロフィール ${opt.label}`"
+                :aria-pressed="selectedPlus === opt.key"
+                @click.stop="selectedPlus = selectedPlus === opt.key ? '' : opt.key"
+              >
                 <IconCheck v-if="selectedPlus === opt.key" :size="14" />
                 {{ selectedPlus === opt.key ? '選択中' : '選択する' }}
-              </label>
+              </button>
             </div>
           </div>
           <p class="cart-hint">※ オプションのみの購入はできません。プランと合わせてお選びください。</p>
@@ -287,8 +288,12 @@ async function submitCheckout() {
 
       <!-- 決済ボタン（1つだけ） -->
       <div class="checkout-action">
+        <div v-if="offerError" role="alert" class="mb-2">
+          <p>{{ offerError }}</p>
+          <button type="button" class="btn btn-outline-primary" @click="loadOffer">もう一度読み込む</button>
+        </div>
         <button class="btn btn-primary w-100" type="submit" :disabled="!canSubmit || submitting">
-          {{ submitting ? '処理中…' : canSubmit ? `${selectedPlanData?.title}で購入に進む` : 'プランを選択してください' }}
+          {{ submitting ? '処理中…' : !offer ? '購入条件を確認中' : canSubmit ? `${selectedPlanData?.title}で購入に進む` : 'プランを選択してください' }}
         </button>
         <p v-if="err" role="alert" class="error">{{ err }}</p>
       </div>
