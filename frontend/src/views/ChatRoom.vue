@@ -1,6 +1,6 @@
 <!-- src/views/ChatRoom.vue（全文置き換え） -->
 <script setup>
-import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { nextTick, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, fetchMessages, sendMessage } from '@/api'
 import { useUnread } from '@/stores/useUnread'
@@ -20,6 +20,10 @@ const text      = ref('')
 const composing = ref(false)
 const sending   = ref(false)
 const sendDenial = ref(null)
+const hasOlder = ref(false)
+const loadingOlder = ref(false)
+const chatBody = ref(null)
+let activeRequest = null
 const ERR_MAP = {
       IDENTITY_REQUIRED: '本人確認が承認されるとメッセージを送れます。',
       MATCH_REQUIRED: 'マッチ成立後にメッセージを送れます。',
@@ -92,35 +96,62 @@ async function onVisibilityChange(){
 }
 
 async function loadNew() {
+  const partner = uid.value
+  if (activeRequest === partner) return false
+  activeRequest = partner
+  const cursor = after.value
   try {
-    const { items: rows, send_denial } = await fetchMessages(uid.value, after.value || 0)
+    const { items: rows, send_denial, has_older } = await fetchMessages(partner, { after: cursor })
+    if (partner !== uid.value) return false
     sendDenial.value = send_denial ?? null
-    if (rows.length) {
-      msgs.value.push(...rows)
-      after.value = rows[rows.length - 1].id
-      // 相手からの新着のみ既読化（自分の送信では叩かない）
-      const hasFromPartner = rows.some(r => !r.is_mine)
-      if (hasFromPartner) {
-        unread.readThread(Number(uid.value)).catch(e => {
-          console.warn('[ChatRoom] readThread failed', uid.value, e?.response?.status, e?.response?.data || e)
-        })
-      }
-      scrollToBottom()
-      return true
-    }
-    return false
-  } catch (e) {
-    if (!msgs.value.length) err.value = '読み込みに失敗しました'
-    console.error('[ChatRoom] loadNew failed', e?.response?.status, e?.response?.data || e)
+    if (!cursor) hasOlder.value = has_older
+    const known = new Set(msgs.value.map(message => message.id))
+    const body = chatBody.value
+    const nearBottom = !cursor || !body || body.scrollHeight - body.scrollTop - body.clientHeight < 80
+    msgs.value.push(...rows.filter(message => !known.has(message.id)))
+    msgs.value.sort((a, b) => (Number(a.id) || Infinity) - (Number(b.id) || Infinity))
+    if (!rows.length) return false
+    after.value = rows.at(-1).id
+    if (rows.some(message => !message.is_mine)) unread.readThread(Number(partner)).catch(() => {})
+    if (nearBottom) scrollToBottom()
+    return true
+  } catch (error) {
+    if (partner === uid.value && !msgs.value.length) err.value = '読み込みに失敗しました'
     return false
   } finally {
-    loading.value = false
+    if (partner === uid.value) loading.value = false
+    if (activeRequest === partner) activeRequest = null
+  }
+}
+
+async function loadOlder() {
+  if (loadingOlder.value || !hasOlder.value) return
+  const partner = uid.value
+  const before = msgs.value[0]?.id
+  if (!before) return
+  loadingOlder.value = true
+  err.value = ''
+  try {
+    const { items, has_older } = await fetchMessages(partner, { before })
+    if (uid.value !== partner) return
+    const body = chatBody.value
+    const previousHeight = body.scrollHeight
+    const previousTop = body.scrollTop
+    msgs.value.unshift(...items)
+    hasOlder.value = has_older
+    await nextTick()
+    body.scrollTop = previousTop + body.scrollHeight - previousHeight
+  } catch {
+    if (uid.value === partner) err.value = '過去のメッセージを読み込めませんでした。'
+  } finally {
+    if (uid.value === partner) loadingOlder.value = false
   }
 }
 
 async function doSend() {
   const body = text.value.trim()
   if (!body || sending.value || sendDenial.value) return
+  const partner = uid.value
   sending.value = true
   err.value = ''
 
@@ -139,12 +170,14 @@ async function doSend() {
   scrollToBottom()
 
   try {
-    const real = await sendMessage(uid.value, body)
+    const real = await sendMessage(partner, body)
+    if (uid.value !== partner) return
     const idx = msgs.value.findIndex(m => m._tempId === tempId)
-    if (idx >= 0) msgs.value.splice(idx, 1, { ...real })
-    if (real?.id && real.id > after.value) after.value = real.id
+    if (idx >= 0) msgs.value.splice(idx, 1, ...(msgs.value.some(m => m.id === real.id) ? [] : [real]))
+    // 新着カーソルは取得結果だけで進め、送信と同時に届いた会話も取り込む。
     pollInterval = BASE_INTERVAL  // アクティビティ直後は最短間隔へ
   } catch (e) {
+    if (uid.value !== partner) return
     const idx = msgs.value.findIndex(m => m._tempId === tempId)
     if (idx >= 0) msgs.value[idx] = { ...msgs.value[idx], pending: false, failed: true }
     const code = e?.detail_code || ''
@@ -152,7 +185,7 @@ async function doSend() {
     err.value = ERR_MAP[code] || e?.message || '送信に失敗しました'
     console.error('[ChatRoom:send]', code || e)
   } finally {
-    sending.value = false
+    if (uid.value === partner) sending.value = false
   }
 }
 
@@ -183,8 +216,12 @@ watch(() => route.params.uid, async (v) => {
   uid.value = String(v)
   msgs.value = []
   sendDenial.value = null
+  sending.value = false
+  text.value = ''
   err.value = ''
   after.value = 0
+  hasOlder.value = false
+  loadingOlder.value = false
   loading.value = true
   partnerAvatar.value = '/img/user-unset.webp'
   await Promise.all([loadPartner(), loadNew()])
@@ -200,12 +237,17 @@ watch(() => route.params.uid, async (v) => {
       <h3>トーク</h3>
     </div>
 
-    <div id="chat-body" class="chat-body flex-fill overflow-auto rounded p-2 bg-light">
+    <div id="chat-body" ref="chatBody" class="chat-body flex-fill overflow-auto rounded p-2 bg-light">
       <div v-if="loading" class="text-center py-5">
         <div class="spinner-border" role="status"></div>
       </div>
       <div v-else-if="err" class="alert alert-danger py-2 mb-2">{{ err }}</div>
 
+      <div v-if="hasOlder" class="text-center my-2">
+        <button type="button" class="btn btn-sm btn-outline-primary" :disabled="loadingOlder" @click="loadOlder">
+          {{ loadingOlder ? '読み込み中…' : '過去のメッセージを表示' }}
+        </button>
+      </div>
       <ul v-if="!loading" class="msg-list list-unstyled m-0">
         <template v-for="(m, i) in msgs" :key="m.id">
           <!-- 日付セパレータ -->

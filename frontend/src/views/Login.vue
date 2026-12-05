@@ -82,7 +82,8 @@ async function submit () {
           {{ sending ? 'ログイン中…' : 'ログイン' }}
         </button>
         <div class="d-flex align-items-center justify-content-center w-100">
-          <a class="btn btn-link btn-sm " href="/signup">会員登録</a>
+          <router-link class="btn btn-link btn-sm" :to="{ name: 'signup' }">会員登録</router-link>
+          <router-link class="btn btn-link btn-sm" :to="{ name: 'password-reset' }">パスワードを忘れた方</router-link>
         </div>
       
       </form>

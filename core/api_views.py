@@ -311,18 +311,33 @@ class MessagesAPI(APIView):
             return Response({"detail": "ブロック中です", "detail_code": "BLOCKED"}, status=403)
 
         try:
-            after = int(request.GET.get("after") or 0)
+            after = int(request.query_params.get("after", 0))
+            before = int(request.query_params.get("before", 0))
         except ValueError:
-            return Response({"detail": "afterが不正です"}, status=400)
-        qs = Message.objects.filter(
-            Q(sender=me, receiver=other) | Q(sender=other, receiver=me)
-        )
-        if after:
-            qs = qs.filter(id__gt=after)
-        qs = qs.order_by("id")[:200]
+            return Response({"detail": "履歴の位置が不正です"}, status=400)
+        if min(after, before) < 0 or max(after, before) > 2**63 - 1 or (after and before):
+            return Response({"detail": "履歴の位置が不正です"}, status=400)
 
-        data = MessageSerializer(qs, many=True, context={"request": request}).data
-        return Response({"items": data, "send_denial": message_send_denial(me, other)})
+        messages = Message.objects.filter(
+            Q(sender=me, receiver=other) | Q(sender=other, receiver=me)
+        ).select_related("sender", "receiver")
+        size = 50
+        if after:
+            rows = list(messages.filter(id__gt=after).order_by("id")[:size])
+            has_older = False
+        else:
+            if before:
+                messages = messages.filter(id__lt=before)
+            latest = list(messages.order_by("-id")[:size + 1])
+            rows = list(reversed(latest[:size]))
+            has_older = len(latest) > size
+
+        data = MessageSerializer(rows, many=True, context={"request": request}).data
+        return Response({
+            "items": data,
+            "has_older": has_older,
+            "send_denial": message_send_denial(me, other),
+        })
 
     @transaction.atomic
     def post(self, request, user_id):

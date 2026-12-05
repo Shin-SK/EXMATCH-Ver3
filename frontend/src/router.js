@@ -32,6 +32,7 @@ const routes = [
     ],
   },
   { path: '/:pathMatch(.*)*', redirect: '/home'},
+  { path: '/password/reset', name: 'password-reset', component: () => import('@/views/PasswordReset.vue'), meta: { title: 'パスワード再設定', requiresAuth: false } },
   { path: '/login', name: 'login', component: () => import('@/views/Login.vue'), meta:{ title:'Login', requiresAuth:false } },
   { path: '/home', name: 'home', component: () => import('@/views/Home.vue'), meta:{ title:'Home', requiresAuth:false } },
 ]

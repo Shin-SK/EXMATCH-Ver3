@@ -100,11 +100,12 @@ async function submitCheckout() {
       window.location.href = url
       return
     }
-    console.log('[Checkout payload]', payload, res)
-    alert('決済エンドポイント未接続です。バックエンドURLを合わせてください。')
+    err.value = '購入画面を開けませんでした。時間をおいてお試しください。'
   } catch (e) {
     console.error(e)
-    err.value = '購入処理に失敗しました'
+    err.value = e?.response?.status === 503
+      ? '現在、お支払いはご利用いただけません。'
+      : '購入画面を開けませんでした。時間をおいてお試しください。'
   } finally {
     submitting.value = false
   }
@@ -289,7 +290,7 @@ async function submitCheckout() {
         <button class="btn btn-primary w-100" type="submit" :disabled="!canSubmit || submitting">
           {{ submitting ? '処理中…' : canSubmit ? `${selectedPlanData?.title}で購入に進む` : 'プランを選択してください' }}
         </button>
-        <p v-if="err" class="error">{{ err }}</p>
+        <p v-if="err" role="alert" class="error">{{ err }}</p>
       </div>
 
       <!-- 無料プランとの比較（折りたたみ） -->

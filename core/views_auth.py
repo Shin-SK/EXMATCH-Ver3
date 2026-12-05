@@ -1,3 +1,5 @@
+from urllib.parse import urlencode
+
 # core/views_auth.py
 from django.conf import settings
 from django.shortcuts import redirect
@@ -13,3 +15,10 @@ def confirm_email_and_redirect(request, key):
     except Exception:
         return redirect(f"{settings.FRONTEND_BASE_URL}/login?verified=0")
     return redirect(f"{settings.FRONTEND_BASE_URL}/login?verified=1&next=/search")
+
+def redirect_password_reset(request, uidb64, token):
+    fragment = urlencode({"uid": uidb64, "token": token})
+    response = redirect(f"{settings.FRONTEND_BASE_URL}/password/reset#{fragment}")
+    response["Referrer-Policy"] = "no-referrer"
+    response["Cache-Control"] = "no-store"
+    return response

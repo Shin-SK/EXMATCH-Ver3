@@ -50,8 +50,8 @@ export const fetchProfileFields   = () => api.get('profile-fields/').then(r => r
 export const fetchMyCustomFields  = () => api.get('me/custom-fields/').then(r => r.data)
 export const fetchChats           = (page=1) => api.get('chats/', { params:{ page } }).then(r => r.data)
 
-export const fetchMessages = (userId, after=0) => api
-  .get(`chats/${userId}/messages/`, { params:{ after } })
+export const fetchMessages = (userId, params = {}) => api
+  .get(`chats/${userId}/messages/`, { params })
   .then(r => r.data)
 
 export const fetchUnread          = () => api.get('notifications/unread/').then(r => r.data)

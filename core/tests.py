@@ -573,3 +573,61 @@ class PlusProfileVisibilityTestCase(TestCase):
         viewer.userprofile.option_expiry = timezone.now() - timedelta(days=1)
         viewer.userprofile.save(update_fields=["option_expiry"])
         self.assertNotIn("plus_profile", api.get(url).data)
+
+class MessageHistoryTestCase(TestCase):
+    def test_latest_page_and_older_cursor_do_not_overlap(self):
+        viewer = User.objects.create_user(username="history-viewer")
+        partner = User.objects.create_user(username="history-partner")
+        rows = Message.objects.bulk_create([
+            Message(sender=partner, receiver=viewer, text=f"message {n}")
+            for n in range(105)
+        ])
+        client = APIClient()
+        client.force_authenticate(user=viewer)
+        url = f"/api/chats/{partner.pk}/messages/"
+        latest = client.get(url).data
+        self.assertTrue(latest["has_older"])
+        self.assertEqual([item["id"] for item in latest["items"]], [row.pk for row in rows[-50:]])
+        older = client.get(url, {"before": latest["items"][0]["id"]}).data
+        self.assertEqual([item["id"] for item in older["items"]], [row.pk for row in rows[5:55]])
+        earliest = client.get(url, {"before": older["items"][0]["id"]}).data
+        self.assertFalse(earliest["has_older"])
+        self.assertEqual(len(earliest["items"]), 5)
+        new = Message.objects.bulk_create([Message(sender=partner, receiver=viewer, text="new")])[0]
+        self.assertEqual(client.get(url, {"after": rows[-1].pk}).data["items"][0]["id"], new.pk)
+
+class PasswordRecoveryTestCase(TestCase):
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        FRONTEND_BASE_URL="http://localhost:5189",
+    )
+    def test_email_link_completes_recovery_and_old_password_stops_working(self):
+        import re
+        from urllib.parse import parse_qs, urlsplit
+        from django.core import mail
+
+        user = User.objects.create_user(
+            username="reset-preview", email="reset-preview@example.test",
+            password="Original-Synthetic-2026!",
+        )
+        EmailAddress.objects.create(user=user, email=user.email, primary=True, verified=True)
+        client = APIClient()
+        reset = client.post("/api/auth/password/reset/", {"email": user.email}, format="json")
+        self.assertEqual(reset.status_code, 200, reset.data)
+        self.assertEqual(len(mail.outbox), 1)
+        link = re.search(r"https?://[^\s]+/password/reset/[^\s]+", mail.outbox[0].body)
+        self.assertIsNotNone(link)
+        redirect = client.get(urlsplit(link.group()).path)
+        self.assertEqual(redirect.status_code, 302)
+        url = urlsplit(redirect["Location"])
+        self.assertEqual(url.path, "/password/reset")
+        values = parse_qs(url.fragment)
+        new_password = "Updated-Synthetic-2026!"
+        confirm = client.post("/api/auth/password/reset/confirm/", {
+            "uid": values["uid"][0], "token": values["token"][0],
+            "new_password1": new_password, "new_password2": new_password,
+        }, format="json")
+        self.assertEqual(confirm.status_code, 200, confirm.data)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(new_password))
+        self.assertFalse(user.check_password("Original-Synthetic-2026!"))
