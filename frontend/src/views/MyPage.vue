@@ -117,6 +117,7 @@ onMounted(async () => {
                   <router-link
                     class="position-absolute"
                     :to="{ name:'profile-edit' }"
+                    aria-label="プロフィールを編集"
                     style="top: -8px; right: -8px;">
                     <IconPencil :size="16" />
                   </router-link>
@@ -134,6 +135,7 @@ onMounted(async () => {
                 <router-link
                   class="position-absolute"
                   :to="{ name:'liked' }"
+                  aria-label="もらったいいねを確認"
                   style="top: -8px; right: -8px;"><IconZoomCheck :size="16" />
                 </router-link>
               </div>
@@ -150,6 +152,7 @@ onMounted(async () => {
                 <router-link
                   class="position-absolute"
                   :to="{ name:'profile-edit' }"
+                    aria-label="プロフィールを編集"
                   style="top: -8px; right: -8px;">
                   <IconPencil :size="16" />
                 </router-link>
@@ -262,7 +265,7 @@ onMounted(async () => {
             </div>
           </template>
           <div v-else class="d-flex justify-content-center align-items-center w-100" style="height: 20vh;">
-            <router-link to="/users">出会いはすぐそこに</router-link>
+            <router-link :to="{ name: 'search' }">出会いはすぐそこに</router-link>
           </div>
         </div>
       </section>
@@ -286,7 +289,7 @@ onMounted(async () => {
               </p>
             </template>
             <div v-else class="d-flex justify-content-center align-items-center w-100" style="height: 20vh;">
-              <router-link to="/users">出会いはすぐそこに</router-link>
+              <router-link :to="{ name: 'search' }">出会いはすぐそこに</router-link>
             </div>
           </div>
 
@@ -310,7 +313,7 @@ onMounted(async () => {
               </p>
             </template>
             <div v-else class="d-flex justify-content-center align-items-center w-100" style="height: 20vh;">
-              <router-link to="/users">まだいいねしていません</router-link>
+              <router-link :to="{ name: 'search' }">まだいいねしていません</router-link>
             </div>
           </div>
       </section>

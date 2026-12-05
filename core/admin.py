@@ -252,7 +252,10 @@ class VerificationSubmissionAdmin(CSVOnlyAdmin):
     list_filter = ('doc_type','status')
     search_fields = ('user__username',)
     exclude = ("image",)
-    readonly_fields = ("submitted_at", "reviewed_at", "reviewer", "document_link")
+    readonly_fields = ("user", "doc_type", "submitted_at", "reviewed_at", "reviewer", "document_link")
+
+    def has_add_permission(self, request):
+        return False
 
     def get_urls(self):
         return [
@@ -280,16 +283,33 @@ class VerificationSubmissionAdmin(CSVOnlyAdmin):
         return response
 
     def save_model(self, request, obj, form, change):
-        if "status" in form.changed_data and obj.status != VerificationSubmission.Status.PENDING:
-            obj.reviewed_at = timezone.now()
-            obj.reviewer = request.user
+        if "status" in form.changed_data:
+            pending = obj.status == VerificationSubmission.Status.PENDING
+            obj.reviewed_at = None if pending else timezone.now()
+            obj.reviewer = None if pending else request.user
         super().save_model(request, obj, form, change)
 
 
 @admin.register(Report)
-class ReportAdmin(CSVOnlyAdmin):
-    resource_classes = [ReportResource]
-    list_display = ("reported","reporter","anonymous","reason","status","created_at")
+class ReportAdmin(admin.ModelAdmin):
+    list_display = ("reported", "reporter", "anonymous", "reason", "status", "created_at", "reviewed_at")
+    list_filter = ("status", "reason", "created_at")
+    search_fields = ("reported__username", "reporter__username")
+    list_select_related = ("reported", "reporter", "reviewed_by")
+    readonly_fields = (
+        "reported", "reporter", "anonymous", "reason", "comment", "created_at",
+        "created_date", "reviewed_at", "reviewed_by",
+    )
+    fields = readonly_fields + ("status", "review_note")
+
+    def has_add_permission(self, request):
+        return False
+
+    def save_model(self, request, obj, form, change):
+        if {"status", "review_note"}.intersection(form.changed_data):
+            obj.reviewed_at = timezone.now()
+            obj.reviewed_by = request.user
+        super().save_model(request, obj, form, change)
 
 
 @admin.register(Block)

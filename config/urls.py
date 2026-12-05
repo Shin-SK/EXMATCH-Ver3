@@ -6,7 +6,9 @@ from django.conf.urls.static import static
 from django_contact_form.views import ContactFormView
 from core.forms_contact import ContactFormWithSubject
 from core.api_views_csrf import CsrfAPI
-from core.views_auth import confirm_email_and_redirect, redirect_password_reset
+from core.views_auth import (
+    PasswordRecoveryView, confirm_email_and_redirect, redirect_password_reset,
+)
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -18,6 +20,7 @@ urlpatterns = [
             form_class=ContactFormWithSubject), name="contact"),
     path('api/csrf/', CsrfAPI.as_view(), name='api_csrf'),
     path("password/reset/<str:uidb64>/<str:token>/", redirect_password_reset, name="password_reset_confirm"),
+    re_path(r"^api/auth/password/reset/?$", PasswordRecoveryView.as_view()),
     path('api/auth/', include('dj_rest_auth.urls')),
     path("api/auth/registration/account-confirm-email/<str:key>/",confirm_email_and_redirect,name="account_confirm_email_redirect",),
     path('api/auth/registration/', include('dj_rest_auth.registration.urls')),

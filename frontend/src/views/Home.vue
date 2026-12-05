@@ -94,7 +94,7 @@ onUnmounted(() => document.body.classList.remove('lp-scroll'))
 
             <button class="navbar-toggler" type="button"
                     data-bs-toggle="collapse" data-bs-target="#homeNav"
-                    aria-controls="homeNav" aria-expanded="false" aria-label="Toggle navigation">
+                    aria-controls="homeNav" aria-expanded="false" aria-label="メニュー">
               <IconMenu2 />
             </button>
 

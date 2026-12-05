@@ -9,7 +9,7 @@ class UserResource(resources.ModelResource):
 	class Meta:
 		model = User
 		import_id_fields = ("username",)  # ← usernameで照合
-		exclude = ("id",)  # idは衝突の元になるため除外
+		exclude = ("id", "password")
 
 
 @admin.register(User)

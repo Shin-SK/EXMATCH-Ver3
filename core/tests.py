@@ -631,3 +631,33 @@ class PasswordRecoveryTestCase(TestCase):
         user.refresh_from_db()
         self.assertTrue(user.check_password(new_password))
         self.assertFalse(user.check_password("Original-Synthetic-2026!"))
+
+class OperationsReviewTestCase(TestCase):
+    def setUp(self):
+        self.reviewer = User.objects.create_superuser(username="ops-reviewer", password="Synthetic!")
+        self.member = User.objects.create_user(username="ops-member")
+        self.client.force_login(self.reviewer)
+
+    def test_report_review_records_reviewer_and_keeps_original_evidence(self):
+        report = Report.objects.create(
+            reporter=self.reviewer, reported=self.member, reason="abuse", comment="原文",
+        )
+        response = self.client.post(f"/admin/core/report/{report.pk}/change/", {
+            "status": "ACTION_TAKEN", "review_note": "運営確認済み", "comment": "上書きしない", "_save": "1",
+        })
+        self.assertEqual(response.status_code, 302)
+        report.refresh_from_db()
+        self.assertEqual(report.reviewed_by, self.reviewer)
+        self.assertIsNotNone(report.reviewed_at)
+        self.assertEqual(report.review_note, "運営確認済み")
+        self.assertEqual(report.comment, "原文")
+
+    def test_document_review_records_and_clears_reviewer_on_reopen(self):
+        submission = VerificationSubmission.objects.create(user=self.member, doc_type="identify")
+        url = f"/admin/core/verificationsubmission/{submission.pk}/change/"
+        for state in ("approved", "pending"):
+            response = self.client.post(url, {"status": state, "_save": "1"})
+            self.assertEqual(response.status_code, 302)
+            submission.refresh_from_db()
+            self.assertEqual(submission.status, state)
+            self.assertEqual(submission.reviewer, self.reviewer if state == "approved" else None)

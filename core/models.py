@@ -472,6 +472,13 @@ class Report(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     created_date    = models.DateField(default=timezone.now)
 
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.SET_NULL, related_name="reviewed_reports",
+    )
+    review_note = models.TextField(blank=True, verbose_name="運営メモ")
+
     class Meta:
         constraints = [
             # 同一日・同一理由での重複通報ブロック

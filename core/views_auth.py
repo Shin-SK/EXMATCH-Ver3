@@ -3,6 +3,7 @@ from urllib.parse import urlencode
 # core/views_auth.py
 from django.conf import settings
 from django.shortcuts import redirect
+from dj_rest_auth.views import PasswordResetView
 from allauth.account.models import EmailConfirmation, EmailConfirmationHMAC
 
 def confirm_email_and_redirect(request, key):
@@ -22,3 +23,7 @@ def redirect_password_reset(request, uidb64, token):
     response["Referrer-Policy"] = "no-referrer"
     response["Cache-Control"] = "no-store"
     return response
+
+
+class PasswordRecoveryView(PasswordResetView):
+    throttle_scope = "dj_rest_auth_password_reset"
