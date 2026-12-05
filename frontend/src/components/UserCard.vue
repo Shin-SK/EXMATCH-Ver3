@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import {
   IconCheck,
+  IconCrown,
   IconHeart,
   IconLoader2,
   IconLock,
@@ -13,6 +14,8 @@ import {
 import { pickUser } from '@/utils/pickAvatar'
 import { shouldBlurProfilePhoto } from '@/utils/unlockStage'
 import { useUser } from '@/stores/useUser'
+
+const VALID_TIERS = new Set(['none', 'navy', 'coral', 'gold'])
 
 const props = defineProps({
   user: { type: Object, required: true },
@@ -85,6 +88,18 @@ const lciqBadgeText = computed(() => {
 
 const isVerifiedBadge = computed(() => Boolean(props.user?.verification_badge))
 
+const trustTier = computed(() => {
+  const apiTier = props.user?.trust_tier
+  if (VALID_TIERS.has(apiTier)) return apiTier
+  if (Number(props.user?.verification_count || 0) >= 2 && props.user?.lciq_score != null) return 'gold'
+  if (isVerifiedBadge.value && props.user?.lciq_score != null) return 'coral'
+  if (props.user?.nickname && props.user?.main_area && props.user?.bio) return 'navy'
+  return 'none'
+})
+
+const isGoldTier = computed(() => trustTier.value === 'gold')
+const isCoralTier = computed(() => trustTier.value === 'coral')
+
 const isBlurred = computed(() => {
   if (typeof props.blurred === 'boolean') return props.blurred
   return shouldBlurProfilePhoto(props.user, props.viewerMe ?? userStore.me)
@@ -109,10 +124,14 @@ function onUnlockPhoto() {
 <template>
   <article
     class="user-card"
-    :class="`user-card--${props.variant}`"
+    :class="[
+      `user-card--${props.variant}`,
+      `user-card--trust-${trustTier}`,
+    ]"
   >
     <!-- 写真エリア（おすすめカードと完全統一の 4:5 箱造形） -->
     <div class="user-card__media" :class="{ 'photo-blurred-wrap': isBlurred }">
+      <span v-if="isGoldTier" class="user-card__gold-rim" aria-hidden="true" />
       <button
         v-if="isBlurred"
         type="button"
@@ -167,10 +186,21 @@ function onUnlockPhoto() {
       </span>
 
       <span
-        v-if="isVerifiedBadge"
+        v-if="isGoldTier"
+        class="user-card__gold-pill"
+        :title="props.user?.trust_label || '独身証明・フル確認済'"
+        :aria-label="props.user?.trust_label || '独身証明・フル確認済'"
+      >
+        <IconCrown :size="14" :stroke-width="2.1" aria-hidden="true" />
+        <span class="user-card__gold-pill-text">フル確認済</span>
+      </span>
+
+      <span
+        v-else-if="isVerifiedBadge"
         class="user-card__verified"
-        title="本人確認済み"
-        aria-label="本人確認済み"
+        :class="{ 'is-coral': isCoralTier }"
+        :title="props.user?.trust_label || '本人確認済み'"
+        :aria-label="props.user?.trust_label || '本人確認済み'"
       >
         <IconRosetteDiscountCheckFilled :size="16" aria-hidden="true" />
       </span>
@@ -356,6 +386,41 @@ function onUnlockPhoto() {
   flex-shrink: 0;
 }
 
+.user-card--trust-gold {
+  border-color: var(--trust-gold-border);
+  box-shadow: var(--trust-gold-glow);
+}
+
+.user-card__gold-rim {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 2;
+  background: var(--trust-gold-ring);
+  pointer-events: none;
+}
+
+.user-card__gold-pill {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--trust-gold-soft);
+  border: 1px solid var(--trust-gold-border);
+  color: var(--trust-gold-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.2;
+  box-shadow: var(--shadow-card);
+  pointer-events: none;
+  user-select: none;
+}
+
 /* バッジ2：本人確認サークルアイコン（28×28px 静かな造形） */
 .user-card__verified {
   position: absolute;
@@ -373,6 +438,10 @@ function onUnlockPhoto() {
   box-shadow: var(--shadow-card);
   pointer-events: none;
   user-select: none;
+}
+
+.user-card__verified.is-coral {
+  box-shadow: 0 0 0 1.5px var(--trust-coral-ring), var(--shadow-card);
 }
 
 /* ── 下部ボックス（おすすめカードと同一プロポーション） ── */
@@ -548,6 +617,16 @@ function onUnlockPhoto() {
     right: var(--space-2);
     width: 24px;
     height: 24px;
+  }
+
+  .user-card__gold-pill {
+    top: var(--space-2);
+    right: var(--space-2);
+    padding: var(--space-1);
+  }
+
+  .user-card__gold-pill-text {
+    display: none;
   }
 
   .user-card__lock-bar {

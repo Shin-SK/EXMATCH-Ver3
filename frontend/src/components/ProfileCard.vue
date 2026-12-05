@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import {
+  IconCrown,
   IconLock,
   IconMapPin,
   IconPencil,
@@ -9,6 +10,8 @@ import {
 } from '@tabler/icons-vue'
 import { useUser } from '@/stores/useUser'
 import { shouldBlurProfilePhoto } from '@/utils/unlockStage'
+
+const VALID_TIERS = new Set(['none', 'navy', 'coral', 'gold'])
 
 const props = defineProps({
   user: { type: Object, required: true },
@@ -29,6 +32,23 @@ const area = computed(() => props.user?.main_area || '')
 const metaLine = computed(() => [age.value, area.value].filter(Boolean).join('・'))
 const bio = computed(() => (props.user?.bio || '').trim())
 const isVerifiedBadge = computed(() => Boolean(props.user?.verification_badge))
+
+const trustTier = computed(() => {
+  const apiTier = props.user?.trust_tier
+  if (VALID_TIERS.has(apiTier)) return apiTier
+  if (Number(props.user?.verification_count || 0) >= 2 && props.user?.lciq_score != null) return 'gold'
+  if (isVerifiedBadge.value && props.user?.lciq_score != null) return 'coral'
+  if (props.user?.nickname && props.user?.main_area && props.user?.bio) return 'navy'
+  return 'none'
+})
+
+const trustBadgeLabel = computed(() => {
+  if (props.user?.trust_label) return props.user.trust_label
+  if (trustTier.value === 'gold') return '独身証明・フル確認済'
+  if (trustTier.value === 'coral') return 'LCIQ・本人確認済'
+  if (isVerifiedBadge.value) return '本人確認済み'
+  return ''
+})
 
 const pairs = computed(() => {
   const u = props.user
@@ -82,9 +102,11 @@ function onUnlockClick() {
         class="profile-card__stage"
         :class="{
           'is-empty': !hasPhoto,
+          'is-gold': trustTier === 'gold',
           'photo-blurred-wrap': isBlurred && hasPhoto,
         }"
       >
+        <span v-if="trustTier === 'gold'" class="profile-card__gold-rim" aria-hidden="true" />
         <img
           v-if="hasPhoto"
           :src="mainPhoto.image_url"
@@ -116,12 +138,22 @@ function onUnlockClick() {
         </router-link>
 
         <span
-          v-else-if="isVerifiedBadge"
+          v-else-if="trustTier === 'gold'"
+          class="profile-card__trust-pill profile-card__trust-pill--gold"
+          :aria-label="trustBadgeLabel"
+        >
+          <IconCrown :size="15" :stroke-width="2.1" aria-hidden="true" />
+          <span>{{ trustBadgeLabel }}</span>
+        </span>
+
+        <span
+          v-else-if="trustBadgeLabel"
           class="profile-card__verified"
-          aria-label="本人確認済み"
+          :class="{ 'is-coral': trustTier === 'coral' }"
+          :aria-label="trustBadgeLabel"
         >
           <IconRosetteDiscountCheckFilled :size="16" aria-hidden="true" />
-          <span>本人確認済み</span>
+          <span>{{ trustBadgeLabel }}</span>
         </span>
 
         <!-- ブラー時：タップでアンロックシートを開くトリガー -->
@@ -277,6 +309,40 @@ function onUnlockClick() {
   color: var(--brand-primary);
 }
 
+.profile-card__stage.is-gold {
+  border: 2px solid var(--trust-gold-border);
+  box-shadow: var(--trust-gold-glow);
+}
+
+.profile-card__gold-rim {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 3;
+  background: var(--trust-gold-ring);
+  pointer-events: none;
+}
+
+.profile-card__trust-pill--gold {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--trust-gold-soft);
+  border: 1px solid var(--trust-gold-border);
+  color: var(--trust-gold-text);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.25;
+  box-shadow: var(--shadow-card);
+  pointer-events: none;
+}
+
 .profile-card__verified {
   position: absolute;
   top: var(--space-3);
@@ -294,6 +360,12 @@ function onUnlockClick() {
   line-height: 1.2;
   box-shadow: var(--shadow-card);
   pointer-events: none;
+}
+
+.profile-card__verified.is-coral {
+  border: 1px solid var(--trust-coral-ring);
+  color: var(--trust-coral-text);
+  background: var(--trust-coral-soft);
 }
 
 .profile-card__blur-trigger {

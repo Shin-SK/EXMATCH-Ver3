@@ -1,15 +1,33 @@
 # core/unlock.py
 """
-段階的機能解放（Progressive Unlock）の単一の真実（Single Source of Truth）。
+段階的機能解放（Progressive Unlock）および信頼ランク（Trust Tier）の単一の真実（Single Source of Truth）。
 
 ステージ定義:
 - Lv0: ライト登録直後（閲覧・いいね可／写真ブラー／メッセージ・プラスプロフ未解放）
 - Lv1: 基本プロフィール完了（閲覧・いいね可／本人確認待ち）
 - Lv2: 本人確認承認済み（写真鮮明化・メッセージ送信・プラスプロフィール解放）
+
+信頼ランク（Trust Tier）定義（将来の条件調整は本モジュールの定数・関数1箇所で完結）:
+- gold : 基本プロフ完了 ＋ LCIQスコア登録 ＋ 本人確認(identify)承認 ＋ 独身証明(single)承認
+- coral: 基本プロフ完了 ＋ LCIQスコア登録 ＋ 本人確認(identify)承認
+- navy : 基本プロフ完了
+- none : それ以外
 """
 from core.models import VerificationSubmission
 
 IDENTIFY_STATUS_NONE = "none"
+
+TRUST_TIER_NONE = "none"
+TRUST_TIER_NAVY = "navy"
+TRUST_TIER_CORAL = "coral"
+TRUST_TIER_GOLD = "gold"
+
+TRUST_LABELS = {
+    TRUST_TIER_NONE: "",
+    TRUST_TIER_NAVY: "プロフィール入力済",
+    TRUST_TIER_CORAL: "LCIQ・本人確認済",
+    TRUST_TIER_GOLD: "独身証明・フル確認済",
+}
 
 # 将来の条件調整はここを1行変更するだけで全APIへ反映される
 BASIC_PROFILE_REQUIRED_FIELDS = (
@@ -24,6 +42,22 @@ BASIC_PROFILE_REQUIRED_FIELDS = (
 def _prefetched(instance, name):
     """prefetch_related 済みなら一覧を、未取得なら None を返す。"""
     return getattr(instance, "_prefetched_objects_cache", {}).get(name)
+
+
+def approved_doc_types_for(user) -> set[str]:
+    """
+    承認済み書類の doc_type 集合を返す。
+    `verifications` が prefetch 済みなら DB クエリを発行しない（N+1防止）。
+    """
+    if user is None or not getattr(user, "is_authenticated", True):
+        return set()
+    approved = VerificationSubmission.Status.APPROVED
+    rows = _prefetched(user, "verifications")
+    if rows is not None:
+        return {v.doc_type for v in rows if v.status == approved}
+    return set(
+        user.verifications.filter(status=approved).values_list("doc_type", flat=True)
+    )
 
 
 def identify_status_for(user) -> str:
@@ -97,6 +131,57 @@ def missing_basic_profile_fields(profile) -> list[str]:
     return missing
 
 
+def build_trust_summary(user, profile=None, *, approved_docs: set[str] | None = None) -> dict:
+    """
+    信頼ランク（trust_tier / trust_label / trust_next_hint）を構築する単一の真実。
+    - 他会員ペイロードには trust_tier と trust_label のみ返す（pending/rejected 等は非露出）。
+    - prefetch 済みの `verifications` を再利用するため N+1 を起こさない。
+    """
+    if profile is None and user is not None:
+        profile = getattr(user, "userprofile", None)
+
+    basic_complete = len(missing_basic_profile_fields(profile)) == 0
+    has_lciq = bool(profile and profile.lciq_score)
+
+    if not basic_complete:
+        return {
+            "trust_tier": TRUST_TIER_NONE,
+            "trust_label": TRUST_LABELS[TRUST_TIER_NONE],
+            "trust_next_hint": "基本プロフィールを完成させるとネイビーランクにアップします。",
+        }
+
+    docs = approved_docs if approved_docs is not None else approved_doc_types_for(user)
+    identify_ok = VerificationSubmission.DocType.IDENTIFY in docs
+    single_ok = VerificationSubmission.DocType.SINGLE in docs
+
+    if has_lciq and identify_ok and single_ok:
+        return {
+            "trust_tier": TRUST_TIER_GOLD,
+            "trust_label": TRUST_LABELS[TRUST_TIER_GOLD],
+            "trust_next_hint": None,
+        }
+
+    if has_lciq and identify_ok:
+        return {
+            "trust_tier": TRUST_TIER_CORAL,
+            "trust_label": TRUST_LABELS[TRUST_TIER_CORAL],
+            "trust_next_hint": "独身証明書が承認されるとゴールドランク（フル確認済）になります。",
+        }
+
+    # navy（基本プロフ完了、LCIQ または 本人確認 が未完了）
+    missing_for_coral = []
+    if not has_lciq:
+        missing_for_coral.append("LCIQスコア登録")
+    if not identify_ok:
+        missing_for_coral.append("本人確認の承認")
+    hint = f"{'・'.join(missing_for_coral)}を完了するとコーラルランクにアップします。"
+    return {
+        "trust_tier": TRUST_TIER_NAVY,
+        "trust_label": TRUST_LABELS[TRUST_TIER_NAVY],
+        "trust_next_hint": hint,
+    }
+
+
 def build_unlock_state(user, profile=None, *, identify_status: str | None = None) -> dict:
     """
     /api/me/ の `unlock` ペイロードを構築する（サーバー権威の単一の真実）。
@@ -122,6 +207,7 @@ def build_unlock_state(user, profile=None, *, identify_status: str | None = None
         basic_complete=basic_complete,
         identify_status=status,
     )
+    trust = build_trust_summary(user, profile=profile)
 
     return {
         "stage": stage,
@@ -129,6 +215,8 @@ def build_unlock_state(user, profile=None, *, identify_status: str | None = None
         "is_verified": verified,
         "identify_status": status,
         "missing_basic_fields": missing,
+        "trust_tier": trust["trust_tier"],
+        "trust_next_hint": trust["trust_next_hint"],
         "capabilities": {
             "can_browse": True,
             "can_like": True,

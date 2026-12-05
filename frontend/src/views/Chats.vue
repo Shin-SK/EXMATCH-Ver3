@@ -4,7 +4,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import 'dayjs/locale/ja'
-import { IconChevronRight, IconLoader2, IconMessages } from '@tabler/icons-vue'
+import { IconChevronRight, IconCrown, IconLoader2, IconMessages } from '@tabler/icons-vue'
 import { fetchChats } from '@/api'
 import Avatar from '@/components/Avatar.vue'
 import StateFeedback from '@/components/StateFeedback.vue'
@@ -123,7 +123,10 @@ onMounted(initLoad)
           :key="partner(t).id"
           role="listitem"
           class="chat-thread"
-          :class="{ 'is-unread': unreadCount(t) > 0 }"
+          :class="{
+            'is-unread': unreadCount(t) > 0,
+            'is-gold': partner(t).trust_tier === 'gold',
+          }"
           :to="{ name: 'chat-room', params: { uid: partner(t).id } }"
         >
           <div class="chat-thread__avatar" :class="{ 'is-blurred': isPartnerBlurred(t) }">
@@ -131,14 +134,25 @@ onMounted(initLoad)
               :src="$avatar.user(partner(t))"
               :alt="partner(t).nickname || partner(t).username || 'ユーザー'"
               :size="50"
+              :trust-tier="partner(t).trust_tier || 'none'"
             />
           </div>
 
           <div class="chat-thread__body">
             <div class="chat-thread__top">
-              <span class="chat-thread__name">
-                {{ partner(t).nickname || partner(t).username || '未設定' }}
-              </span>
+              <div class="chat-thread__name-group">
+                <span class="chat-thread__name">
+                  {{ partner(t).nickname || partner(t).username || '未設定' }}
+                </span>
+                <span
+                  v-if="partner(t).trust_tier === 'gold'"
+                  class="chat-thread__gold-pill"
+                  :title="partner(t).trust_label || '独身証明・フル確認済'"
+                >
+                  <IconCrown :size="12" :stroke-width="2" aria-hidden="true" />
+                  <span>ゴールド</span>
+                </span>
+              </div>
               <time
                 v-if="t.updated_at || t.last_message?.created_at"
                 class="chat-thread__time tabular-nums"

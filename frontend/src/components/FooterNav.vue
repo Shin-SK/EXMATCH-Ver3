@@ -1,15 +1,13 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { IconHome, IconMenu2, IconMessages, IconSearch } from '@tabler/icons-vue'
-import SideMenu from '@/components/SideMenu.vue'
+import { IconHeart, IconMessages, IconSearch, IconUser } from '@tabler/icons-vue'
 import { useAuth } from '@/stores/useAuth'
 import { useUnread } from '@/stores/useUnread'
 
 const auth = useAuth()
 const unread = useUnread()
 const route = useRoute()
-const showMenu = ref(false)
 
 onMounted(() => {
   if (auth.isAuthed) unread.startPolling(8000)
@@ -19,29 +17,32 @@ watch(() => auth.isAuthed, (v) => {
 })
 onBeforeUnmount(() => unread.stopPolling())
 
+const SEARCH_ROUTES = new Set(['search', 'user-detail'])
+const LIKES_ROUTES = new Set(['likes-hub', 'liked', 'likes-sent', 'matches'])
+const CHATS_ROUTES = new Set(['chats', 'chat-room'])
+const MYPAGE_ROUTES = new Set([
+  'mypage',
+  'footprints',
+  'blocks',
+  'plan-success',
+  'h2lciq',
+  'questions',
+  'contact',
+])
+
+const routeName = computed(() => String(route.name || ''))
+const isSearchActive = computed(() => SEARCH_ROUTES.has(routeName.value))
+const isLikesActive = computed(() => LIKES_ROUTES.has(routeName.value))
+const isChatsActive = computed(() => CHATS_ROUTES.has(routeName.value))
+const isMypageActive = computed(() => MYPAGE_ROUTES.has(routeName.value))
+
 const unreadText = computed(() => (unread.count > 99 ? '99+' : String(unread.count)))
-const isMypageActive = computed(() => route.name === 'mypage')
-const isSearchActive = computed(() => route.name === 'search' || route.name === 'user-detail')
-const isChatsActive = computed(() => route.name === 'chats' || route.name === 'chat-room')
 </script>
 
 <template>
   <footer class="app-footer-fixed">
-    <nav class="footer-nav" aria-label="メインメニュー">
+    <nav class="footer-nav" aria-label="メインナビゲーション">
       <ul class="nav-items">
-        <li>
-          <router-link
-            to="/mypage"
-            class="nav-item"
-            :class="{ 'is-active': isMypageActive }"
-            :aria-current="isMypageActive ? 'page' : undefined"
-          >
-            <span class="nav-icon-wrap">
-              <IconHome :size="22" :stroke-width="isMypageActive ? 2 : 1.75" aria-hidden="true" />
-            </span>
-            <span class="nav-label">マイページ</span>
-          </router-link>
-        </li>
         <li>
           <router-link
             to="/search"
@@ -53,6 +54,19 @@ const isChatsActive = computed(() => route.name === 'chats' || route.name === 'c
               <IconSearch :size="22" :stroke-width="isSearchActive ? 2 : 1.75" aria-hidden="true" />
             </span>
             <span class="nav-label">探す</span>
+          </router-link>
+        </li>
+        <li>
+          <router-link
+            to="/likes"
+            class="nav-item"
+            :class="{ 'is-active': isLikesActive }"
+            :aria-current="isLikesActive ? 'page' : undefined"
+          >
+            <span class="nav-icon-wrap">
+              <IconHeart :size="22" :stroke-width="isLikesActive ? 2 : 1.75" aria-hidden="true" />
+            </span>
+            <span class="nav-label">いいね</span>
           </router-link>
         </li>
         <li>
@@ -72,20 +86,17 @@ const isChatsActive = computed(() => route.name === 'chats' || route.name === 'c
           </router-link>
         </li>
         <li>
-          <button
+          <router-link
+            to="/mypage"
             class="nav-item"
-            type="button"
-            :class="{ 'is-active': showMenu }"
-            :aria-expanded="showMenu"
-            aria-haspopup="dialog"
-            @click="showMenu = true"
+            :class="{ 'is-active': isMypageActive }"
+            :aria-current="isMypageActive ? 'page' : undefined"
           >
             <span class="nav-icon-wrap">
-              <IconMenu2 :size="22" :stroke-width="showMenu ? 2 : 1.75" aria-hidden="true" />
+              <IconUser :size="22" :stroke-width="isMypageActive ? 2 : 1.75" aria-hidden="true" />
             </span>
-            <span class="nav-label">メニュー</span>
-          </button>
-          <SideMenu v-model="showMenu" />
+            <span class="nav-label">マイページ</span>
+          </router-link>
         </li>
       </ul>
     </nav>

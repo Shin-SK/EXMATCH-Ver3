@@ -3,57 +3,62 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  IconAward,
   IconBan,
   IconChartBar,
+  IconCheck,
   IconChevronDown,
   IconChevronRight,
+  IconClipboardCheck,
   IconCrown,
+  IconExternalLink,
+  IconFileText,
   IconHeart,
   IconHeartHandshake,
   IconHelpCircle,
-  IconMail,
+  IconListCheck,
+  IconLogout,
   IconPaw,
   IconPencil,
-  IconSearch,
+  IconShieldCheck,
   IconSparkles,
   IconUser,
-  IconUsers,
+  IconUserEdit,
 } from '@tabler/icons-vue'
 import {
   fetchLikesReceived,
-  fetchLikesSent,
   fetchMatches,
   fetchMe,
   fetchMyCustomFields,
   fetchProfileFields,
   fetchRecommendations,
+  listVerifications,
 } from '@/api'
+import Avatar from '@/components/Avatar.vue'
+import ConfirmSheet from '@/components/ConfirmSheet.vue'
 import ProfileCard from '@/components/ProfileCard.vue'
 import ProfileChecklist from '@/components/ProfileChecklist.vue'
 import StateFeedback from '@/components/StateFeedback.vue'
 import UnlockSheet from '@/components/UnlockSheet.vue'
-import UserCard from '@/components/UserCard.vue'
 import UserCardMini from '@/components/UserCardMini.vue'
-import { useProfiles } from '@/stores/useProfiles'
+import { privacyUrl, salesDisclosureUrl, termsUrl } from '@/legalLinks'
+import { useAuth } from '@/stores/useAuth'
 import { useUser } from '@/stores/useUser'
+import { IDENTIFY_STATUS, useUnlockState } from '@/utils/unlockStage'
 
 const router = useRouter()
-const profiles = useProfiles()
+const auth = useAuth()
 const userStore = useUser()
 
 const me = ref(null)
-const matched = ref([])
 const matchCount = ref(0)
-const likesTop = ref([])
 const likeCount = ref(0)
-const likesSentTop = ref([])
-const likesSentCount = ref(0)
 const fields = ref([])
 const customValues = ref({})
+const verifications = ref([])
 
 const loading = ref(true)
 const err = ref('')
-const activeTab = ref('matched')
 const editProfileRoute = { name: 'profile-edit' }
 
 // おすすめ
@@ -70,10 +75,97 @@ const planExpanded = ref(false)
 const unlockSheetOpen = ref(false)
 const unlockFeature = ref('photo')
 
+// ログアウト確認ボトムシート
+const logoutConfirmOpen = ref(false)
+const loggingOut = ref(false)
+
 function openUnlockSheet(feature = 'photo') {
   unlockFeature.value = feature
   unlockSheetOpen.value = true
 }
+
+const unlockState = useUnlockState(me, verifications)
+
+const hasLciq = computed(() => {
+  const score = me.value?.lciq_score
+  return (score !== null && score !== undefined && String(score).trim() !== '') || Boolean(me.value?.lciq_image_url)
+})
+
+const hasSingleApproved = computed(() => {
+  if (me.value?.trust_tier === 'gold' || me.value?.unlock?.trust_tier === 'gold') return true
+  const rows = Array.isArray(verifications.value)
+    ? verifications.value
+    : (verifications.value?.results || verifications.value?.items || [])
+  return rows.some((r) => r?.doc_type === 'single' && r?.status === IDENTIFY_STATUS.APPROVED)
+})
+
+const currentTrustTier = computed(() => {
+  const apiTier = me.value?.trust_tier || me.value?.unlock?.trust_tier
+  if (apiTier === 'gold' || apiTier === 'coral' || apiTier === 'navy' || apiTier === 'none') {
+    return apiTier
+  }
+  if (unlockState.value.basicProfileComplete && hasLciq.value && unlockState.value.isVerified && hasSingleApproved.value) {
+    return 'gold'
+  }
+  if (unlockState.value.basicProfileComplete && hasLciq.value && unlockState.value.isVerified) {
+    return 'coral'
+  }
+  if (unlockState.value.basicProfileComplete) {
+    return 'navy'
+  }
+  return 'none'
+})
+
+const trustMeta = computed(() => {
+  const serverLabel = me.value?.trust_label
+  const serverHint = me.value?.unlock?.trust_next_hint
+
+  switch (currentTrustTier.value) {
+    case 'gold':
+      return {
+        rankName: 'ゴールドランク',
+        label: serverLabel || '独身証明・フル確認済',
+        hint: serverHint || 'すべての信頼ステップを完了しています。お相手に最高の安心感が伝わります。',
+        ctaLabel: '',
+        ctaTo: null,
+      }
+    case 'coral':
+      return {
+        rankName: 'コーラルランク',
+        label: serverLabel || 'LCIQ・本人確認済',
+        hint: serverHint || 'あと独身証明書を提出すると、最高ランクのゴールドリングが輝きます。',
+        ctaLabel: '独身証明書を提出してゴールドへ',
+        ctaTo: { name: 'profile-edit', hash: '#verification' },
+      }
+    case 'navy':
+      return {
+        rankName: 'ネイビーランク',
+        label: serverLabel || 'プロフィール入力済',
+        hint: serverHint || 'LCIQ診断と本人確認を完了すると、コーラルリング＆おすすめ精度がアップします。',
+        ctaLabel: hasLciq.value ? '本人確認書類を提出する' : 'LCIQ診断を登録する',
+        ctaTo: hasLciq.value ? { name: 'profile-edit', hash: '#verification' } : { name: 'h2lciq' },
+      }
+    case 'none':
+    default:
+      return {
+        rankName: 'スタートランク',
+        label: serverLabel || 'これから育てよう',
+        hint: serverHint || '入力・提出するほどおすすめ命中率と信頼度が上がり、アイコンのリングが育ちます。',
+        ctaLabel: '基本プロフィールを入力する',
+        ctaTo: { name: 'profile-edit' },
+      }
+  }
+})
+
+const trustSteps = computed(() => {
+  const tierOrder = { none: 0, navy: 1, coral: 2, gold: 3 }
+  const current = tierOrder[currentTrustTier.value] || 0
+  return [
+    { key: 'navy', label: '基本プロフ', ring: 'ネイビー', done: current >= 1, active: current === 0 },
+    { key: 'coral', label: 'LCIQ・本人確認', ring: 'コーラル', done: current >= 2, active: current === 1 },
+    { key: 'gold', label: '独身証明', ring: 'ゴールド', done: current >= 3, active: current === 2 },
+  ]
+})
 
 const genderMap = { male: '男性', female: '女性' }
 
@@ -123,48 +215,52 @@ async function reloadRecos() {
   }
 }
 
+async function handleConfirmLogout() {
+  if (loggingOut.value) return
+  loggingOut.value = true
+  try {
+    await auth.logout()
+  } catch {
+    // トークン破棄・遷移を継続
+  } finally {
+    loggingOut.value = false
+    logoutConfirmOpen.value = false
+  }
+  await router.replace('/home')
+}
+
 async function loadPage() {
   loading.value = true
   recoLoading.value = true
   err.value = ''
   recoErr.value = ''
   try {
-    const [meData, mData, lData, lSentData, fieldData, custom, recoItems] = await Promise.all([
+    const [meData, mData, lData, fieldData, custom, recoItems, verifData] = await Promise.all([
       fetchMe(),
-      fetchMatches(1),
-      fetchLikesReceived(1),
-      fetchLikesSent(1).catch(() => ({ results: [], count: 0 })),
+      fetchMatches(1).catch(() => ({ results: [], count: 0 })),
+      fetchLikesReceived(1).catch(() => ({ results: [], count: 0 })),
       fetchProfileFields(),
       fetchMyCustomFields(),
       fetchRecommendations().catch(() => {
         recoErr.value = 'おすすめの取得に失敗しました'
         return []
       }),
+      listVerifications().catch(() => []),
     ])
 
     me.value = meData
-    userStore.me = meData
+    if (typeof userStore.setMe === 'function') {
+      userStore.setMe(meData)
+    } else {
+      userStore.me = meData
+    }
 
     fields.value = fieldData?.items ?? []
     customValues.value = custom?.values ?? {}
+    verifications.value = verifData ?? []
 
-    // マッチ相手：ストアへ取り込み → 参照を統一
-    const partners = (mData.results || []).map((r) => r.partner).filter(Boolean)
-    profiles.ingestList(partners)
-    matched.value = profiles.getMany(partners.map((p) => p.id))
-    matchCount.value = mData?.count ?? matched.value.length
-
-    // いいね受信：件数とトップ6
+    matchCount.value = mData?.count ?? (mData.results?.length || 0)
     likeCount.value = lData?.count ?? (lData.results?.length || 0)
-    likesTop.value = (lData.results || []).slice(0, 6)
-    profiles.ingestList(likesTop.value.map((x) => x.from_user).filter(Boolean))
-
-    // いいね送信：件数とトップ6
-    likesSentCount.value = lSentData?.count ?? (lSentData.results?.length || 0)
-    likesSentTop.value = (lSentData.results || []).slice(0, 6)
-    profiles.ingestList(likesSentTop.value.map((x) => x.to_user).filter(Boolean))
-
-    // おすすめ
     recos.value = Array.isArray(recoItems) ? recoItems : []
   } catch (e) {
     err.value = 'マイページの読み込みに失敗しました。通信環境をご確認のうえ再試行してください。'
@@ -204,11 +300,68 @@ onMounted(loadPage)
     />
 
     <template v-else-if="me">
-      <!-- 最上部：プロフィール進捗チェックリスト（UI_GUIDE §7.4） -->
+      <!-- 信頼ランク＆ゴールド達成ステップガイド -->
+      <section
+        class="mypage-trust-card"
+        :class="`is-tier-${currentTrustTier}`"
+        aria-label="信頼ランクとゴールド達成ガイド"
+      >
+        <div class="mypage-trust-head">
+          <div class="mypage-trust-avatar">
+            <Avatar
+              :src="$avatar.user(me)"
+              :alt="me.nickname || me.username || 'あなたのプロフィール写真'"
+              :size="56"
+              :trust-tier="currentTrustTier"
+            />
+          </div>
+
+          <div class="mypage-trust-info">
+            <div class="mypage-trust-badges">
+              <span class="mypage-trust-pill" :class="`is-tier-${currentTrustTier}`">
+                <IconCrown v-if="currentTrustTier === 'gold'" :size="13" :stroke-width="2" aria-hidden="true" />
+                <IconShieldCheck v-else :size="13" :stroke-width="2" aria-hidden="true" />
+                <span>{{ trustMeta.rankName }}</span>
+              </span>
+              <span class="mypage-trust-label">{{ trustMeta.label }}</span>
+            </div>
+            <p class="mypage-trust-hint">{{ trustMeta.hint }}</p>
+          </div>
+        </div>
+
+        <!-- 3段階リング成長ロードマップ -->
+        <ol class="mypage-trust-steps" aria-label="ゴールド達成までのステップ">
+          <li
+            v-for="step in trustSteps"
+            :key="step.key"
+            class="mypage-trust-step"
+            :class="[`is-${step.key}`, { 'is-done': step.done, 'is-active': step.active }]"
+          >
+            <span class="mypage-trust-step__dot" aria-hidden="true">
+              <IconCheck v-if="step.done" :size="12" :stroke-width="2.5" />
+              <IconAward v-else-if="step.key === 'gold'" :size="12" :stroke-width="2" />
+            </span>
+            <span class="mypage-trust-step__text">{{ step.label }}</span>
+            <span class="mypage-trust-step__ring">{{ step.ring }}</span>
+          </li>
+        </ol>
+
+        <router-link
+          v-if="trustMeta.ctaTo"
+          :to="trustMeta.ctaTo"
+          class="mypage-trust-cta"
+        >
+          <span>{{ trustMeta.ctaLabel }}</span>
+          <IconChevronRight :size="16" :stroke-width="2" aria-hidden="true" />
+        </router-link>
+      </section>
+
+      <!-- プロフィール進捗チェックリスト -->
       <ProfileChecklist
         :me="me"
         :fields="fields"
         :custom-values="customValues"
+        :verifications="verifications"
       />
 
       <!-- プロフィールカード＆サマリー数値 -->
@@ -221,25 +374,28 @@ onMounted(loadPage)
           <router-link :to="{ name: 'h2lciq' }" class="mypage-metric-item">
             <span class="mypage-metric-label">
               <span class="mypage-metric-dot mypage-metric-dot--lciq" aria-hidden="true" />
-              <span>LCIQスコア</span>
+              <span>LCIQ</span>
             </span>
             <span class="mypage-metric-value tabular-nums">{{ lciqDisplay }}</span>
-            <span class="mypage-metric-action">
-              <span>診断・再診断</span>
-              <IconChevronRight :size="14" :stroke-width="2" aria-hidden="true" />
-            </span>
+            <span class="mypage-metric-action">診断を見る</span>
           </router-link>
 
-          <router-link :to="{ name: 'liked' }" class="mypage-metric-item">
+          <router-link :to="{ path: '/likes', query: {} }" class="mypage-metric-item">
             <span class="mypage-metric-label">
               <IconHeart :size="14" :stroke-width="2" class="mypage-metric-icon--like" aria-hidden="true" />
-              <span>もらったいいね</span>
+              <span>もらった</span>
             </span>
             <span class="mypage-metric-value tabular-nums">{{ likeCount }}</span>
-            <span class="mypage-metric-action">
-              <span>一覧を確認</span>
-              <IconChevronRight :size="14" :stroke-width="2" aria-hidden="true" />
+            <span class="mypage-metric-action">確認する</span>
+          </router-link>
+
+          <router-link :to="{ path: '/likes', query: { tab: 'matches' } }" class="mypage-metric-item">
+            <span class="mypage-metric-label">
+              <IconHeartHandshake :size="14" :stroke-width="2" class="mypage-metric-icon--match" aria-hidden="true" />
+              <span>マッチ</span>
             </span>
+            <span class="mypage-metric-value tabular-nums">{{ matchCount }}</span>
+            <span class="mypage-metric-action">一覧へ</span>
           </router-link>
         </div>
       </section>
@@ -301,300 +457,213 @@ onMounted(loadPage)
         </div>
       </section>
 
-      <!-- アクティビティタブ（マッチ / もらった / 送った） -->
-      <section class="mypage-activity" aria-label="やり取り・いいね">
-        <div class="mypage-tabs" role="tablist" aria-label="マイページタブ">
-          <button
-            id="tab-matched"
-            type="button"
-            role="tab"
-            class="mypage-tab"
-            :class="{ 'is-active': activeTab === 'matched' }"
-            :aria-selected="activeTab === 'matched'"
-            aria-controls="panel-matched"
-            @click="activeTab = 'matched'"
-          >
-            <IconHeartHandshake :size="18" :stroke-width="1.75" aria-hidden="true" />
-            <span>マッチ</span>
-            <span v-if="matchCount" class="mypage-tab-count tabular-nums">{{ matchCount }}</span>
-          </button>
-
-          <button
-            id="tab-likes"
-            type="button"
-            role="tab"
-            class="mypage-tab"
-            :class="{ 'is-active': activeTab === 'likes' }"
-            :aria-selected="activeTab === 'likes'"
-            aria-controls="panel-likes"
-            @click="activeTab = 'likes'"
-          >
-            <IconHeart :size="18" :stroke-width="1.75" aria-hidden="true" />
-            <span>もらった</span>
-            <span v-if="likeCount" class="mypage-tab-count tabular-nums">{{ likeCount }}</span>
-          </button>
-
-          <button
-            id="tab-likes-sent"
-            type="button"
-            role="tab"
-            class="mypage-tab"
-            :class="{ 'is-active': activeTab === 'likes-sent' }"
-            :aria-selected="activeTab === 'likes-sent'"
-            aria-controls="panel-likes-sent"
-            @click="activeTab = 'likes-sent'"
-          >
-            <IconHeart :size="18" :stroke-width="1.75" aria-hidden="true" />
-            <span>送った</span>
-            <span v-if="likesSentCount" class="mypage-tab-count tabular-nums">{{ likesSentCount }}</span>
-          </button>
-        </div>
-
-        <!-- タブ1：マッチ -->
-        <div
-          id="panel-matched"
-          role="tabpanel"
-          aria-labelledby="tab-matched"
-          v-show="activeTab === 'matched'"
-          class="mypage-tabpanel"
-        >
-          <template v-if="matched.length">
-            <div class="mypage-user-grid">
-              <UserCard
-                v-for="u in matched"
-                :key="u.id"
-                :user="u"
-                :viewer-me="me"
-                :pfvs="[]"
-                :matched="true"
-                :placeholders="false"
-                @message="router.push('/chats/' + u.id)"
-                @open="router.push('/users/' + u.id)"
-                @unlock="openUnlockSheet($event.feature)"
-              />
-            </div>
-            <div class="mypage-more-row">
-              <router-link to="/matches" class="mypage-more-link">
-                <span>マッチ一覧を見る</span>
-                <IconChevronRight :size="16" :stroke-width="2" aria-hidden="true" />
+      <!-- 統合メニューグループ1：活動・つながり -->
+      <section class="mypage-menu-section" aria-label="活動・つながり">
+        <h2 class="mypage-menu-heading">活動・つながり</h2>
+        <div class="mypage-menu-group">
+          <ul class="mypage-menu-list">
+            <li class="mypage-menu-li">
+              <router-link to="/footprints" class="mypage-menu-row">
+                <IconPaw :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">足あと</span>
+                <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
               </router-link>
-            </div>
-          </template>
-          <StateFeedback
-            v-else
-            state="empty"
-            variant="compact"
-            title="まだマッチしたお相手はいません"
-            message="気になるお相手にいいねを送って、出会いを見つけましょう。"
-            action-label="お相手を探す"
-            :icon="IconSearch"
-            @action="router.push({ name: 'search' })"
-          />
-        </div>
+            </li>
 
-        <!-- タブ2：もらったいいね -->
-        <div
-          id="panel-likes"
-          role="tabpanel"
-          aria-labelledby="tab-likes"
-          v-show="activeTab === 'likes'"
-          class="mypage-tabpanel"
-        >
-          <template v-if="likesTop.length">
-            <div class="mypage-mini-grid">
-              <UserCardMini
-                v-for="like in likesTop"
-                :key="like.id"
-                :user="like.from_user"
-                :viewer-me="me"
-                :created-at="like.created_at"
-                :link-to="`/users/${like.from_user?.id}`"
-                @unlock="openUnlockSheet($event.feature)"
-              />
-            </div>
-            <div class="mypage-more-row">
-              <router-link to="/likes/received" class="mypage-more-link">
-                <span>もらったいいね一覧を見る</span>
-                <IconChevronRight :size="16" :stroke-width="2" aria-hidden="true" />
+            <li class="mypage-menu-li">
+              <router-link to="/likes" class="mypage-menu-row">
+                <IconHeart :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">いいね・マッチ一覧</span>
+                <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
               </router-link>
-            </div>
-          </template>
-          <StateFeedback
-            v-else
-            state="empty"
-            variant="compact"
-            title="まだもらったいいねはありません"
-            message="プロフィールを充実させると、お相手からいいねが届きやすくなります。"
-            action-label="お相手を探す"
-            :icon="IconHeart"
-            @action="router.push({ name: 'search' })"
-          />
-        </div>
+            </li>
 
-        <!-- タブ3：送ったいいね -->
-        <div
-          id="panel-likes-sent"
-          role="tabpanel"
-          aria-labelledby="tab-likes-sent"
-          v-show="activeTab === 'likes-sent'"
-          class="mypage-tabpanel"
-        >
-          <template v-if="likesSentTop.length">
-            <div class="mypage-mini-grid">
-              <UserCardMini
-                v-for="like in likesSentTop"
-                :key="like.id"
-                :user="like.to_user"
-                :viewer-me="me"
-                :created-at="like.created_at"
-                :link-to="`/users/${like.to_user?.id}`"
-                @unlock="openUnlockSheet($event.feature)"
-              />
-            </div>
-            <div class="mypage-more-row">
-              <router-link to="/likes/sent" class="mypage-more-link">
-                <span>送ったいいね一覧を見る</span>
-                <IconChevronRight :size="16" :stroke-width="2" aria-hidden="true" />
+            <li class="mypage-menu-li">
+              <router-link to="/blocks" class="mypage-menu-row">
+                <IconBan :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">ブロック一覧</span>
+                <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
               </router-link>
-            </div>
-          </template>
-          <StateFeedback
-            v-else
-            state="empty"
-            variant="compact"
-            title="まだいいねを送っていません"
-            message="気になるお相手を見つけて、気軽にいいねを送ってみましょう。"
-            action-label="お相手を探す"
-            :icon="IconSearch"
-            @action="router.push({ name: 'search' })"
-          />
+            </li>
+          </ul>
         </div>
       </section>
 
-      <!-- 各種情報・メニューリスト -->
-      <section class="mypage-menu-group" aria-label="アカウント・メニュー">
-        <ul class="mypage-menu-list">
-          <!-- アコーディオン1：あなたのプロフィール -->
-          <li class="mypage-menu-li">
-            <button
-              type="button"
-              class="mypage-menu-row"
-              :aria-expanded="profileExpanded"
-              aria-controls="mypage-profile-panel"
-              @click="profileExpanded = !profileExpanded"
-            >
-              <IconUser :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
-              <span class="mypage-menu-label">あなたのプロフィール</span>
-              <IconChevronDown
-                :size="18"
-                :stroke-width="1.75"
-                class="mypage-menu-chevron"
-                :class="{ 'is-open': profileExpanded }"
-                aria-hidden="true"
-              />
-            </button>
+      <!-- 統合メニューグループ2：プロフィール・診断 -->
+      <section class="mypage-menu-section" aria-label="プロフィール・診断">
+        <h2 class="mypage-menu-heading">プロフィール・診断</h2>
+        <div class="mypage-menu-group">
+          <ul class="mypage-menu-list">
+            <li class="mypage-menu-li">
+              <router-link to="/profile/edit" class="mypage-menu-row">
+                <IconUserEdit :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">プロフィール編集・書類提出</span>
+                <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
+              </router-link>
+            </li>
 
-            <div v-show="profileExpanded" id="mypage-profile-panel" class="mypage-collapse-body">
-              <dl class="mypage-dl">
-                <div
-                  v-for="row in profileDetails"
-                  :key="row.label"
-                  class="mypage-dl-row"
-                  :class="{ 'is-multiline': row.multiline }"
-                >
-                  <dt class="mypage-dl-term">{{ row.label }}</dt>
-                  <dd class="mypage-dl-desc">{{ row.value }}</dd>
-                </div>
-              </dl>
-            </div>
-          </li>
+            <li class="mypage-menu-li">
+              <router-link to="/h2lciq" class="mypage-menu-row">
+                <IconChartBar :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">LCIQ診断ガイド</span>
+                <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
+              </router-link>
+            </li>
 
-          <!-- アコーディオン2：ユーザー・プラン情報 -->
-          <li class="mypage-menu-li">
-            <button
-              type="button"
-              class="mypage-menu-row"
-              :aria-expanded="planExpanded"
-              aria-controls="mypage-plan-panel"
-              @click="planExpanded = !planExpanded"
-            >
-              <IconCrown :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
-              <span class="mypage-menu-label">ご契約・プラン情報</span>
-              <IconChevronDown
-                :size="18"
-                :stroke-width="1.75"
-                class="mypage-menu-chevron"
-                :class="{ 'is-open': planExpanded }"
-                aria-hidden="true"
-              />
-            </button>
+            <li class="mypage-menu-li">
+              <router-link to="/onboarding/required" class="mypage-menu-row">
+                <IconClipboardCheck :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">おすすめ用プロフィール</span>
+                <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
+              </router-link>
+            </li>
 
-            <div v-show="planExpanded" id="mypage-plan-panel" class="mypage-collapse-body">
-              <dl class="mypage-dl">
-                <div v-for="row in planDetails" :key="row.label" class="mypage-dl-row">
-                  <dt class="mypage-dl-term">{{ row.label }}</dt>
-                  <dd class="mypage-dl-desc tabular-nums">{{ row.value }}</dd>
-                </div>
-              </dl>
-            </div>
-          </li>
+            <li class="mypage-menu-li">
+              <router-link to="/questions" class="mypage-menu-row">
+                <IconListCheck :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">追加の質問</span>
+                <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
+              </router-link>
+            </li>
 
-          <li class="mypage-menu-li">
-            <router-link to="/footprints" class="mypage-menu-row">
-              <IconPaw :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
-              <span class="mypage-menu-label">あしあと</span>
-              <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
-            </router-link>
-          </li>
+            <li class="mypage-menu-li">
+              <button
+                type="button"
+                class="mypage-menu-row"
+                :aria-expanded="profileExpanded"
+                aria-controls="mypage-profile-panel"
+                @click="profileExpanded = !profileExpanded"
+              >
+                <IconUser :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">あなたの基本プロフィール確認</span>
+                <IconChevronDown
+                  :size="18"
+                  :stroke-width="1.75"
+                  class="mypage-menu-chevron"
+                  :class="{ 'is-open': profileExpanded }"
+                  aria-hidden="true"
+                />
+              </button>
 
-          <li class="mypage-menu-li">
-            <router-link to="/matches" class="mypage-menu-row">
-              <IconUsers :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
-              <span class="mypage-menu-label">マッチ一覧</span>
-              <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
-            </router-link>
-          </li>
+              <div v-show="profileExpanded" id="mypage-profile-panel" class="mypage-collapse-body">
+                <dl class="mypage-dl">
+                  <div
+                    v-for="row in profileDetails"
+                    :key="row.label"
+                    class="mypage-dl-row"
+                    :class="{ 'is-multiline': row.multiline }"
+                  >
+                    <dt class="mypage-dl-term">{{ row.label }}</dt>
+                    <dd class="mypage-dl-desc">{{ row.value }}</dd>
+                  </div>
+                </dl>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
 
-          <li class="mypage-menu-li">
-            <router-link to="/likes/sent" class="mypage-menu-row">
-              <IconHeart :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
-              <span class="mypage-menu-label">送ったいいね</span>
-              <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
-            </router-link>
-          </li>
+      <!-- 統合メニューグループ3：プラン・サポート -->
+      <section class="mypage-menu-section" aria-label="プラン・サポート">
+        <h2 class="mypage-menu-heading">プラン・サポート</h2>
+        <div class="mypage-menu-group">
+          <ul class="mypage-menu-list">
+            <li class="mypage-menu-li">
+              <router-link :to="{ name: 'plan-checkout' }" class="mypage-menu-row">
+                <IconCrown :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">プラン・お支払い</span>
+                <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
+              </router-link>
+            </li>
 
-          <li class="mypage-menu-li">
-            <router-link to="/chats" class="mypage-menu-row">
-              <IconMail :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
-              <span class="mypage-menu-label">メッセージ</span>
-              <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
-            </router-link>
-          </li>
+            <li class="mypage-menu-li">
+              <button
+                type="button"
+                class="mypage-menu-row"
+                :aria-expanded="planExpanded"
+                aria-controls="mypage-plan-panel"
+                @click="planExpanded = !planExpanded"
+              >
+                <IconShieldCheck :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">ご契約ステータス確認</span>
+                <IconChevronDown
+                  :size="18"
+                  :stroke-width="1.75"
+                  class="mypage-menu-chevron"
+                  :class="{ 'is-open': planExpanded }"
+                  aria-hidden="true"
+                />
+              </button>
 
-          <li class="mypage-menu-li">
-            <router-link :to="{ name: 'plan-checkout' }" class="mypage-menu-row">
-              <IconChartBar :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
-              <span class="mypage-menu-label">プラン購入・アップグレード</span>
-              <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
-            </router-link>
-          </li>
+              <div v-show="planExpanded" id="mypage-plan-panel" class="mypage-collapse-body">
+                <dl class="mypage-dl">
+                  <div v-for="row in planDetails" :key="row.label" class="mypage-dl-row">
+                    <dt class="mypage-dl-term">{{ row.label }}</dt>
+                    <dd class="mypage-dl-desc tabular-nums">{{ row.value }}</dd>
+                  </div>
+                </dl>
+              </div>
+            </li>
 
-          <li class="mypage-menu-li">
-            <router-link to="/blocks" class="mypage-menu-row">
-              <IconBan :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
-              <span class="mypage-menu-label">ブロックした相手</span>
-              <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
-            </router-link>
-          </li>
+            <li class="mypage-menu-li">
+              <router-link to="/contact" class="mypage-menu-row">
+                <IconHelpCircle :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">お問い合わせ</span>
+                <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
+              </router-link>
+            </li>
 
-          <li class="mypage-menu-li">
-            <router-link to="/contact" class="mypage-menu-row">
-              <IconHelpCircle :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
-              <span class="mypage-menu-label">お問い合わせ</span>
-              <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
-            </router-link>
-          </li>
-        </ul>
+            <li v-if="termsUrl" class="mypage-menu-li">
+              <a
+                :href="termsUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="mypage-menu-row"
+              >
+                <IconFileText :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">利用規約</span>
+                <IconExternalLink :size="16" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
+              </a>
+            </li>
+
+            <li v-if="privacyUrl" class="mypage-menu-li">
+              <a
+                :href="privacyUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="mypage-menu-row"
+              >
+                <IconFileText :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">プライバシーポリシー</span>
+                <IconExternalLink :size="16" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
+              </a>
+            </li>
+
+            <li v-if="salesDisclosureUrl" class="mypage-menu-li">
+              <a
+                :href="salesDisclosureUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="mypage-menu-row"
+              >
+                <IconFileText :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
+                <span class="mypage-menu-label">特定商取引法に基づく表示</span>
+                <IconExternalLink :size="16" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
+              </a>
+            </li>
+
+            <li class="mypage-menu-li">
+              <button
+                type="button"
+                class="mypage-menu-row mypage-menu-row--danger"
+                @click="logoutConfirmOpen = true"
+              >
+                <IconLogout :size="20" :stroke-width="1.75" class="mypage-menu-icon--danger" aria-hidden="true" />
+                <span class="mypage-menu-label">ログアウト</span>
+              </button>
+            </li>
+          </ul>
+        </div>
       </section>
     </template>
 
@@ -602,7 +671,21 @@ onMounted(loadPage)
     <UnlockSheet
       v-model="unlockSheetOpen"
       :me="me"
+      :verifications="verifications"
       :feature="unlockFeature"
+    />
+
+    <!-- ログアウト確認シート -->
+    <ConfirmSheet
+      v-model="logoutConfirmOpen"
+      tone="danger"
+      title="ログアウトしますか？"
+      message="ログアウト後も、登録したメールアドレスとパスワードでいつでも再ログインできます。"
+      confirm-label="ログアウトする"
+      cancel-label="キャンセル"
+      :loading="loggingOut"
+      :close-on-confirm="false"
+      @confirm="handleConfirmLogout"
     />
   </div>
 </template>

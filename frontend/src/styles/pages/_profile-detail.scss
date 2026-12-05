@@ -57,6 +57,73 @@
   }
 }
 
+/* ── Trust Tier Strip ── */
+.pd-trust-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.pd-trust-card--gold {
+  background: var(--trust-gold-soft);
+  border-color: var(--trust-gold-border);
+  box-shadow: var(--trust-gold-glow);
+}
+
+.pd-trust-card__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--trust-navy-soft);
+  color: var(--trust-navy-text);
+}
+
+.pd-trust-card--coral .pd-trust-card__icon {
+  background: var(--trust-coral-soft);
+  color: var(--trust-coral-text);
+}
+
+.pd-trust-card--gold .pd-trust-card__icon {
+  background: var(--trust-gold-ring);
+  color: var(--text-inverse);
+}
+
+.pd-trust-card__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pd-trust-card__title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.pd-trust-card--gold .pd-trust-card__title {
+  color: var(--trust-gold-text);
+}
+
+.pd-trust-card__desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
 /* ── Standard Calm Surface Card ── */
 .pd-card {
   background: var(--bg-surface);

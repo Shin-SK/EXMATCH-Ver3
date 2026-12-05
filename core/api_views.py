@@ -27,22 +27,54 @@ from rest_framework.views import APIView
 from django.db.models import Exists, Subquery, OuterRef
 
 # ── ファイルアップロード バリデーション ──
+from PIL import Image, UnidentifiedImageError
+
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
 MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB（スマホ高画質対応）
+MAX_IMAGE_PIXELS = 24_000_000
 MAX_PHOTOS = 5
+MAX_CUSTOM_FIELD_VALUE_LEN = 1000
+
 
 def _validate_image(f):
-    """画像ファイルのサイズ・MIMEタイプを検証。問題があれば Response を返す。"""
+    """画像ファイルのサイズ・MIMEタイプ・Pillow実画像バイナリを検証。問題があれば Response を返す。"""
+    if getattr(f, "size", 0) <= 0:
+        return Response(
+            {"detail": "空のファイルはアップロードできません", "code": "INVALID_IMAGE"},
+            status=400,
+        )
     if f.size > MAX_UPLOAD_SIZE:
         return Response(
-            {"detail": f"ファイルサイズは{MAX_UPLOAD_SIZE // (1024*1024)}MB以下にしてください"},
+            {
+                "detail": f"ファイルサイズは{MAX_UPLOAD_SIZE // (1024*1024)}MB以下にしてください",
+                "code": "FILE_TOO_LARGE",
+            },
             status=400,
         )
     if getattr(f, "content_type", None) not in ALLOWED_IMAGE_TYPES:
         return Response(
-            {"detail": "JPEG / PNG / WebP のみアップロード可能です"},
+            {"detail": "JPEG / PNG / WebP のみアップロード可能です", "code": "INVALID_MIME"},
             status=400,
         )
+    try:
+        if hasattr(f, "seek"):
+            f.seek(0)
+        with Image.open(f) as img:
+            if img.format not in ALLOWED_IMAGE_FORMATS or img.width * img.height > MAX_IMAGE_PIXELS:
+                return Response(
+                    {"detail": "有効な画像ファイル（JPEG / PNG / WebP）を選択してください", "code": "INVALID_IMAGE"},
+                    status=400,
+                )
+            img.verify()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, ValueError):
+        return Response(
+            {"detail": "有効な画像ファイル（JPEG / PNG / WebP）を選択してください", "code": "INVALID_IMAGE"},
+            status=400,
+        )
+    finally:
+        if hasattr(f, "seek"):
+            f.seek(0)
     return None
 from .models import (UserProfile, ProfilePhoto, Match, Message, Block, Footprint, VerificationSubmission, ProfileField, ProfileFieldValue, Report, set_current_user,
                      VerificationDocument,
@@ -126,7 +158,7 @@ class ProfilesAPI(_Base):
         # ─────────────────────────────────────────────────────────────
         qs = (visible_profiles(request.user)
               .select_related("user")
-              .prefetch_related("user__profile_photos")
+              .prefetch_related("user__profile_photos", "user__verifications")
               .exclude(user=request.user)
               .annotate(
                   _verification_count=Count(
@@ -432,6 +464,7 @@ class MessagesAPI(APIView):
 
 class BlockToggleAPI(_Base):
     """POST /api/block/<user_id>/toggle/"""
+    throttle_scope = "block"
     def post(self, request, user_id):
         if request.user.pk == user_id:
             return Response({"detail": "自分自身はブロックできません"}, status=400)
@@ -470,7 +503,7 @@ class FootprintsAPI(_Base):
         me = request.user
         qs = (Footprint.objects
               .select_related("from_user", "from_user__userprofile")
-              .prefetch_related("from_user__profile_photos")
+              .prefetch_related("from_user__profile_photos", "from_user__verifications")
               .filter(to_user=me, from_user_id__in=visible_profiles(me).values("user_id"))
               .order_by("-created_at"))
         paginator = PageNumberPagination()
@@ -485,7 +518,7 @@ class ProfileDetailAPI(_Base):
     def get(self, request, user_id):
         profile = get_object_or_404(
             visible_profiles(request.user).select_related("user")
-            .prefetch_related("user__profile_photos"),
+            .prefetch_related("user__profile_photos", "user__verifications"),
             user_id=user_id,
         )
         viewer = request.user.userprofile
@@ -532,7 +565,10 @@ class ChatThreadsAPI(_Base):
                 .filter(id__in=last_ids)
                 .select_related('sender', 'receiver',
                                 'sender__userprofile', 'receiver__userprofile')
-                .prefetch_related('sender__profile_photos', 'receiver__profile_photos')
+                .prefetch_related(
+                    'sender__profile_photos', 'receiver__profile_photos',
+                    'sender__verifications', 'receiver__verifications',
+                )
             )
         }
 
@@ -558,7 +594,7 @@ class BlocksAPI(_Base):
         me = request.user
         qs = (Block.objects
               .select_related("blocked", "blocked__userprofile")
-              .prefetch_related("blocked__profile_photos")
+              .prefetch_related("blocked__profile_photos", "blocked__verifications")
               .filter(blocker=me)
               .order_by("-created_at"))
 
@@ -576,6 +612,7 @@ class BlocksAPI(_Base):
 # --- 通報作成 ---
 class ReportCreateAPI(_Base):
     """POST /api/reports/  {reported_id, reason, comment?, anonymous?}"""
+    throttle_scope = "report"
     def post(self, request):
         me = request.user
         data = request.data or {}
@@ -590,7 +627,7 @@ class ReportCreateAPI(_Base):
         if not isinstance(reason, str) or reason not in valid_reasons:
             return Response({"detail": f"reasonは{sorted(valid_reasons)}から選択してください"}, status=400)
 
-        reported = get_object_or_404(User._base_manager, id=reported_id)
+        reported = get_object_or_404(User._base_manager, id=reported_id, is_active=True)
         if reported.pk == me.pk:
             return Response({"detail": "自分自身は通報できません"}, status=400)
         anonymous = data.get("anonymous") in (True, "true", "1")
@@ -621,7 +658,10 @@ class ReportsSentAPI(_Base):
         me = request.user
         qs = (Report.objects
               .select_related("reporter", "reporter__userprofile", "reported", "reported__userprofile")
-              .prefetch_related("reporter__profile_photos", "reported__profile_photos")
+              .prefetch_related(
+                  "reporter__profile_photos", "reported__profile_photos",
+                  "reporter__verifications", "reported__verifications",
+              )
               .filter(reporter=me)
               .order_by("-created_at"))
         paginator = PageNumberPagination()
@@ -670,6 +710,17 @@ class MeCustomFieldsAPI(_Base):
 
         if not updates:
             return Response({"detail": "更新対象がありません"}, status=400)
+
+        too_long = [
+            fields[key].field_label
+            for key, value in updates.items()
+            if len(str(value)) > MAX_CUSTOM_FIELD_VALUE_LEN
+        ]
+        if too_long:
+            return Response({
+                "detail": f"入力は{MAX_CUSTOM_FIELD_VALUE_LEN}文字以内にしてください",
+                "code": "VALUE_TOO_LONG",
+            }, status=400)
 
         missing = [
             fields[key].field_label
@@ -942,12 +993,11 @@ class FootprintTouchAPI(_Base):
     """POST /api/footprints/<user_id>/touch/"""
     def post(self, request, user_id):
         me = request.user
-        other = get_object_or_404(User._base_manager, id=user_id)
+        other = get_object_or_404(User._base_manager, id=user_id, is_active=True)
         if other.id == me.id:
             return Response({"detail": "自分自身です"}, status=400)
         # ブロック中は記録しない
-        if Block.objects.filter(blocker=me, blocked=other).exists() or \
-           Block.objects.filter(blocker=other, blocked=me).exists():
+        if conversation_is_blocked(me, other):
             return Response({"detail": "ブロック中です"}, status=403)
 
         # 直近10分以内に同一足跡があれば重複作成しない
@@ -1038,7 +1088,7 @@ class RecommendationsAPI(_Base):
         blk_from = Block.objects.filter(blocked=request.user).values_list("blocker_id", flat=True)
         qs = (UserProfile.objects
               .select_related("user")
-              .prefetch_related("user__profile_photos")
+              .prefetch_related("user__profile_photos", "user__verifications")
               .exclude(user=request.user)
               .exclude(user_id__in=blk_to)
               .exclude(user_id__in=blk_from)

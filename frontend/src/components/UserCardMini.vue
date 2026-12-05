@@ -3,6 +3,7 @@
 import { computed, ref, watch } from 'vue'
 import {
   IconClock,
+  IconCrown,
   IconLock,
   IconRosetteDiscountCheckFilled,
   IconUser,
@@ -10,6 +11,8 @@ import {
 import { pickUser } from '@/utils/pickAvatar'
 import { shouldBlurProfilePhoto } from '@/utils/unlockStage'
 import { useUser } from '@/stores/useUser'
+
+const VALID_TIERS = new Set(['none', 'navy', 'coral', 'gold'])
 
 const props = defineProps({
   user: { type: Object, required: true },
@@ -74,6 +77,16 @@ const reasonLine = computed(() => {
     .join('・')
 })
 
+const trustTier = computed(() => {
+  const apiTier = props.user?.trust_tier
+  if (VALID_TIERS.has(apiTier)) return apiTier
+  if (Number(props.user?.verification_count || 0) >= 2 && props.user?.lciq_score != null) return 'gold'
+  if (Boolean(props.user?.verification_badge) && props.user?.lciq_score != null) return 'coral'
+  if (props.user?.nickname && props.user?.main_area && props.user?.bio) return 'navy'
+  return 'none'
+})
+
+const isGoldTier = computed(() => trustTier.value === 'gold')
 const isVerifiedBadge = computed(() => Boolean(props.user?.verification_badge))
 
 const isBlurred = computed(() => {
@@ -102,8 +115,15 @@ function onUnlockPhoto() {
 </script>
 
 <template>
-  <article class="ucm-card" :class="{ 'has-fixed-width': props.width != null && props.width !== '' }" :style="cardVars">
-    <!-- 円形アバター（未本人確認時はブラー＋ロック表示） -->
+  <article
+    class="ucm-card"
+    :class="{
+      'has-fixed-width': props.width != null && props.width !== '',
+      'is-gold': isGoldTier,
+    }"
+    :style="cardVars"
+  >
+    <!-- 円形アバター＋信頼リング（未本人確認時はブラー＋ロック表示） -->
     <div class="ucm-media">
       <button
         v-if="isBlurred"
@@ -112,17 +132,19 @@ function onUnlockPhoto() {
         :aria-label="`${name}さんの写真を鮮明に表示する条件を見る`"
         @click="onUnlockPhoto"
       >
-        <span class="ucm-avatar-frame photo-blurred-wrap">
-          <img
-            v-if="photoUrl && !imgError"
-            :src="photoUrl"
-            :alt="`${name}さんのプロフィール写真`"
-            class="ucm-avatar-img photo-blurred-img"
-            loading="lazy"
-            @error="imgError = true"
-          />
-          <span v-else class="ucm-avatar-placeholder" aria-hidden="true">
-            <IconUser :size="30" :stroke-width="1.5" />
+        <span class="ucm-ring" :class="`ucm-ring--${trustTier}`">
+          <span class="ucm-avatar-frame photo-blurred-wrap">
+            <img
+              v-if="photoUrl && !imgError"
+              :src="photoUrl"
+              :alt="`${name}さんのプロフィール写真`"
+              class="ucm-avatar-img photo-blurred-img"
+              loading="lazy"
+              @error="imgError = true"
+            />
+            <span v-else class="ucm-avatar-placeholder" aria-hidden="true">
+              <IconUser :size="30" :stroke-width="1.5" />
+            </span>
           </span>
         </span>
         <span class="ucm-lock-badge" aria-hidden="true">
@@ -137,21 +159,31 @@ function onUnlockPhoto() {
         :aria-label="`${name}さんのプロフィールを見る`"
         @click="onOpen"
       >
-        <span class="ucm-avatar-frame">
-          <img
-            v-if="photoUrl && !imgError"
-            :src="photoUrl"
-            :alt="`${name}さんのプロフィール写真`"
-            class="ucm-avatar-img"
-            loading="lazy"
-            @error="imgError = true"
-          />
-          <span v-else class="ucm-avatar-placeholder" aria-hidden="true">
-            <IconUser :size="30" :stroke-width="1.5" />
+        <span class="ucm-ring" :class="`ucm-ring--${trustTier}`">
+          <span class="ucm-avatar-frame">
+            <img
+              v-if="photoUrl && !imgError"
+              :src="photoUrl"
+              :alt="`${name}さんのプロフィール写真`"
+              class="ucm-avatar-img"
+              loading="lazy"
+              @error="imgError = true"
+            />
+            <span v-else class="ucm-avatar-placeholder" aria-hidden="true">
+              <IconUser :size="30" :stroke-width="1.5" />
+            </span>
           </span>
         </span>
         <span
-          v-if="isVerifiedBadge"
+          v-if="isGoldTier"
+          class="ucm-gold-badge"
+          title="独身証明・フル確認済"
+          aria-label="独身証明・フル確認済"
+        >
+          <IconCrown :size="13" :stroke-width="2.1" aria-hidden="true" />
+        </span>
+        <span
+          v-else-if="isVerifiedBadge"
           class="ucm-verified-badge"
           title="本人確認済み"
           aria-label="本人確認済み"
@@ -198,6 +230,10 @@ function onUnlockPhoto() {
   transition: border-color var(--dur-fast) var(--ease-standard);
 }
 
+.ucm-card.is-gold {
+  border-color: var(--trust-gold-border);
+}
+
 .ucm-card.has-fixed-width {
   width: var(--ucm-card-width);
   flex-shrink: 0;
@@ -205,6 +241,10 @@ function onUnlockPhoto() {
 
 .ucm-card:hover {
   border-color: var(--border-default);
+}
+
+.ucm-card.is-gold:hover {
+  border-color: var(--trust-gold-solid);
 }
 
 .ucm-media {
@@ -228,17 +268,49 @@ function onUnlockPhoto() {
   user-select: none;
 }
 
-.ucm-avatar-frame {
+.ucm-ring {
   width: var(--ucm-avatar-size, 76px);
   height: var(--ucm-avatar-size, 76px);
   border-radius: var(--radius-pill);
-  overflow: hidden;
-  background: var(--bg-tint);
-  border: 1px solid var(--border-subtle);
-  display: flex;
+  padding: 2px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.ucm-ring--none {
+  padding: 1px;
+  background: var(--trust-none-ring);
+}
+
+.ucm-ring--navy {
+  padding: 2px;
+  background: var(--trust-navy-ring);
+}
+
+.ucm-ring--coral {
+  padding: 2px;
+  background: var(--trust-coral-ring);
+}
+
+.ucm-ring--gold {
+  padding: 3px;
+  background: var(--trust-gold-ring);
+  box-shadow: var(--trust-gold-glow);
+}
+
+.ucm-avatar-frame {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  background: var(--bg-tint);
+  box-shadow: 0 0 0 2px var(--bg-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ucm-avatar-img {
@@ -259,6 +331,7 @@ function onUnlockPhoto() {
 }
 
 .ucm-verified-badge,
+.ucm-gold-badge,
 .ucm-lock-badge {
   position: absolute;
   right: 0;
@@ -277,6 +350,12 @@ function onUnlockPhoto() {
 
 .ucm-verified-badge {
   color: var(--status-success);
+}
+
+.ucm-gold-badge {
+  background: var(--trust-gold-soft);
+  border-color: var(--trust-gold-border);
+  color: var(--trust-gold-text);
 }
 
 .ucm-lock-badge {

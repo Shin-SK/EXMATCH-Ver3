@@ -37,6 +37,21 @@
   --lciq-bar-fill: var(--brand-primary); // 相性バーは誠実なネイビー基調（信号機色禁止）
   --lciq-bar-track: #e4eaf0;
 
+  /* === Trust Tier Rings（入力・確認の信頼ランク） === */
+  --trust-none-ring: #dce3ea;
+  --trust-navy-ring: #004c71;
+  --trust-navy-soft: #eaf2f4;
+  --trust-navy-text: #004c71;
+  --trust-coral-ring: #f07884;
+  --trust-coral-soft: #fdf1f2;
+  --trust-coral-text: #b83b4b;
+  --trust-gold-ring: linear-gradient(135deg, #c9a227 0%, #f1d97a 48%, #b38418 100%);
+  --trust-gold-border: #d9ba57;
+  --trust-gold-solid: #b38418;
+  --trust-gold-soft: #fdf8e7;
+  --trust-gold-text: #7c5a08;
+  --trust-gold-glow: 0 2px 12px rgba(179, 132, 24, 0.22), 0 0 0 1px rgba(217, 186, 87, 0.36);
+
   /* === Border === */
   --border-subtle: #edf1f5;            // リスト区切り線・カードの極細線
   --border-default: #dce3ea;           // 入力枠・チップ枠・セクション区切り

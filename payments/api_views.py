@@ -60,16 +60,22 @@ class PaymentsCheckoutAPI(APIView):
         except CheckoutPricesUnavailable:
             return Response({"detail": "現在、お支払いはご利用いただけません。"}, status=503)
 
-        session = stripe.checkout.Session.create(
-            mode="payment",
-            payment_method_types=["card"],
-            customer_email=request.user.email or None,
-            client_reference_id=str(request.user.id),
-            line_items=line_items,
-            success_url=f"{settings.FRONTEND_BASE_URL}/plan/success?session_id={{CHECKOUT_SESSION_ID}}",
-            cancel_url=f"{settings.FRONTEND_BASE_URL}/plan/checkout",
-            metadata=checkout_metadata(plan, option),
-        )
+        try:
+            session = stripe.checkout.Session.create(
+                mode="payment",
+                payment_method_types=["card"],
+                customer_email=request.user.email or None,
+                client_reference_id=str(request.user.id),
+                line_items=line_items,
+                success_url=f"{settings.FRONTEND_BASE_URL}/plan/success?session_id={{CHECKOUT_SESSION_ID}}",
+                cancel_url=f"{settings.FRONTEND_BASE_URL}/plan/checkout",
+                metadata=checkout_metadata(plan, option),
+            )
+        except stripe.error.StripeError:
+            return Response(
+                {"detail": "決済サービスへの接続に失敗しました。時間をおいて再度お試しください。"},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return Response({"url": session.url}, status=status.HTTP_201_CREATED)
 
 

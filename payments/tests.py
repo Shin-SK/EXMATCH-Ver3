@@ -191,3 +191,19 @@ class CheckoutOfferTestCase(TestCase):
         self.assertRedirects(
             response, "https://frontend.example.test/plan/checkout", fetch_redirect_response=False,
         )
+
+
+class CheckoutStripeErrorHandlingTests(TestCase):
+    @override_settings(STRIPE_SECRET_KEY="sk_test_dummy")
+    @patch("payments.api_views.stripe.checkout.Session.create")
+    def test_stripe_error_returns_503_without_500_traceback(self, create_session):
+        import stripe
+        from rest_framework.test import APIClient
+
+        create_session.side_effect = stripe.error.APIConnectionError("network down")
+        user = User.objects.create_user(username="stripe-err-user", email="u@example.test")
+        client = APIClient()
+        client.force_authenticate(user=user)
+        res = client.post("/api/payments/checkout/", {"plan": "standard_1m"}, format="json")
+        self.assertEqual(res.status_code, 503)
+        self.assertIn("detail", res.data)

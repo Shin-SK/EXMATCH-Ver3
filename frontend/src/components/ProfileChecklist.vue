@@ -3,6 +3,7 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  IconAward,
   IconChartBar,
   IconCheck,
   IconChevronDown,
@@ -35,7 +36,6 @@ const unlock = useUnlockState(
 const isVerified = computed(() => unlock.value.isVerified)
 const identifyStatus = computed(() => unlock.value.identifyStatus)
 const missingBasicLabels = computed(() => unlock.value.missingBasicFieldLabels)
-
 const missingFixedCnt = computed(() => unlock.value.missingBasicFields.length)
 
 const missingCustomCnt = computed(() => {
@@ -50,6 +50,35 @@ const missingCustomCnt = computed(() => {
 
 const missingTotal = computed(() => missingFixedCnt.value + missingCustomCnt.value)
 const allFilled = computed(() => unlock.value.basicProfileComplete && missingCustomCnt.value === 0)
+
+const lciqDone = computed(() => {
+  const score = props.me?.lciq_score
+  return (score !== null && score !== undefined && String(score).trim() !== '') || Boolean(props.me?.lciq_image_url)
+})
+
+const singleStatus = computed(() => {
+  if (props.me?.trust_tier === 'gold' || props.me?.unlock?.trust_tier === 'gold') {
+    return IDENTIFY_STATUS.APPROVED
+  }
+  const rows = Array.isArray(props.verifications)
+    ? props.verifications
+    : (props.verifications?.results || props.verifications?.items || [])
+  const singleRows = rows.filter((r) => r?.doc_type === 'single')
+  if (!singleRows.length) return IDENTIFY_STATUS.NONE
+  if (singleRows.some((r) => r?.status === IDENTIFY_STATUS.APPROVED)) return IDENTIFY_STATUS.APPROVED
+  if (singleRows.some((r) => r?.status === IDENTIFY_STATUS.PENDING)) return IDENTIFY_STATUS.PENDING
+  if (singleRows.some((r) => r?.status === IDENTIFY_STATUS.REJECTED)) return IDENTIFY_STATUS.REJECTED
+  return IDENTIFY_STATUS.NONE
+})
+
+const singleDone = computed(() => singleStatus.value === IDENTIFY_STATUS.APPROVED)
+
+const isGold = computed(
+  () =>
+    props.me?.trust_tier === 'gold' ||
+    props.me?.unlock?.trust_tier === 'gold' ||
+    (unlock.value.basicProfileComplete && lciqDone.value && isVerified.value && singleDone.value),
+)
 
 const isStandard = computed(() => {
   const p = props.me?.plan
@@ -71,7 +100,7 @@ const verifyTaskMeta = computed(() => {
   if (isVerified.value || identifyStatus.value === IDENTIFY_STATUS.APPROVED) {
     return {
       title: '本人確認を済ませる',
-      sub: '本人確認済み',
+      sub: '承認済み（コーラルリング解放）',
       statusLabel: '承認済み',
       statusTone: 'success',
       detail: '本人確認が承認されています。鮮明な写真の閲覧やトークをご利用いただけます。',
@@ -106,7 +135,7 @@ const verifyTaskMeta = computed(() => {
   }
   return {
     title: '本人確認を済ませる',
-    sub: '鮮明な写真とトークを解放',
+    sub: '鮮明な写真・トーク解放＆コーラルリングへ',
     statusLabel: '',
     statusTone: '',
     detail: '本人確認を完了すると、お相手の鮮明な写真やマッチ後のメッセージ送信が解放されます。',
@@ -116,7 +145,90 @@ const verifyTaskMeta = computed(() => {
   }
 })
 
+const singleTaskMeta = computed(() => {
+  if (singleDone.value) {
+    return {
+      title: '独身証明書を提出する',
+      sub: '承認済み（ゴールドリング達成条件）',
+      statusLabel: '承認済み',
+      statusTone: 'success',
+      detail: '独身証明書が承認されています。お相手からの安心感・信頼度が高まります。',
+      ctaLabel: '提出状況を確認する',
+      actionable: false,
+      icon: IconAward,
+    }
+  }
+  if (singleStatus.value === IDENTIFY_STATUS.PENDING) {
+    return {
+      title: '独身証明書を審査中です',
+      sub: '承認されるとゴールドリングが輝きます',
+      statusLabel: '審査中',
+      statusTone: 'warning',
+      detail: '提出いただいた独身証明書を確認しています。承認されるとゴールド信頼リングが付与されます。',
+      ctaLabel: '提出状況を確認する',
+      actionable: false,
+      icon: IconClock,
+    }
+  }
+  if (singleStatus.value === IDENTIFY_STATUS.REJECTED) {
+    return {
+      title: '独身証明書を再提出する',
+      sub: '鮮明な画像で再提出するとゴールドへ',
+      statusLabel: '再提出',
+      statusTone: 'danger',
+      detail: '独身証明書の画像を再提出いただくと、ゴールド信頼リングがプロフィールに付与されます。',
+      ctaLabel: '独身証明書を再提出する',
+      actionable: true,
+      icon: IconAward,
+    }
+  }
+  return {
+    title: '独身証明書でゴールドランクへ',
+    sub: 'すべて揃うとゴールドリングが解放されます',
+    statusLabel: 'ゴールド',
+    statusTone: 'gold',
+    detail: '基本プロフィール・LCIQ・本人確認に加えて独身証明書が承認されると、最高ランクのゴールドリングがプロフィールに輝きます。',
+    ctaLabel: '独身証明書を提出する',
+    actionable: true,
+    icon: IconAward,
+  }
+})
+
 const tasks = computed(() => [
+  {
+    key: 'profile',
+    icon: IconUserEdit,
+    title: '基本プロフィールを完成させる',
+    sub: allFilled.value
+      ? '入力済み（ネイビーリング達成）'
+      : missingBasicLabels.value.length
+        ? `未入力：${missingBasicLabels.value.join('・')}`
+        : `あと ${missingTotal.value} 項目で完成`,
+    statusLabel: '',
+    statusTone: '',
+    done: allFilled.value,
+    actionable: !allFilled.value,
+    detail: missingBasicLabels.value.length
+      ? `未入力の基本項目（${missingBasicLabels.value.join('・')}）を入力すると、おすすめ命中率と信頼度が上がります。`
+      : `あと ${missingTotal.value} 項目で完成です。プロフィールが充実しているほど、価値観の合うお相手と出会いやすくなります。`,
+    ctaLabel: '基本プロフィールを入力する',
+    to: { name: 'profile-edit' },
+    useUnlockSheet: false,
+  },
+  {
+    key: 'lciq',
+    icon: IconChartBar,
+    title: 'LCIQ診断を登録する',
+    sub: lciqDone.value ? '登録済み' : '相性の見える化でおすすめ精度アップ',
+    statusLabel: '',
+    statusTone: '',
+    done: lciqDone.value,
+    actionable: !lciqDone.value,
+    detail: '6つの恋愛力を分析して、あなたの恋愛偏差値を可視化。お相手との相性ガイドやおすすめ精度に役立ちます。',
+    ctaLabel: 'LCIQ診断について見る',
+    to: { name: 'h2lciq' },
+    useUnlockSheet: false,
+  },
   {
     key: 'verify',
     icon: verifyTaskMeta.value.icon,
@@ -133,37 +245,17 @@ const tasks = computed(() => [
     unlockFeature: 'general',
   },
   {
-    key: 'profile',
-    icon: IconUserEdit,
-    title: '基本プロフィールを完成させる',
-    sub: allFilled.value
-      ? '入力済み'
-      : missingBasicLabels.value.length
-        ? `未入力：${missingBasicLabels.value.join('・')}`
-        : `あと ${missingTotal.value} 項目で完成`,
-    statusLabel: '',
-    statusTone: '',
-    done: allFilled.value,
-    actionable: !allFilled.value,
-    detail: missingBasicLabels.value.length
-      ? `未入力の基本項目（${missingBasicLabels.value.join('・')}）を入力すると、相性の良いお相手が見つかりやすくなります。`
-      : `あと ${missingTotal.value} 項目で完成です。プロフィールが充実しているほど、価値観の合うお相手と出会いやすくなります。`,
-    ctaLabel: '基本プロフィールを入力する',
-    to: '/profile/edit',
-    useUnlockSheet: false,
-  },
-  {
-    key: 'lciq',
-    icon: IconChartBar,
-    title: 'LCIQ診断を登録する',
-    sub: props.me?.lciq_image_url ? '登録済み' : '相性の見える化でマッチ率アップ',
-    statusLabel: '',
-    statusTone: '',
-    done: Boolean(props.me?.lciq_image_url),
-    actionable: !props.me?.lciq_image_url,
-    detail: '6つの恋愛力を分析して、あなたの恋愛偏差値を可視化。お相手との相性ガイドに役立ちます。',
-    ctaLabel: 'LCIQ診断について見る',
-    to: { name: 'h2lciq' },
+    key: 'single',
+    icon: singleTaskMeta.value.icon,
+    title: singleTaskMeta.value.title,
+    sub: singleTaskMeta.value.sub,
+    statusLabel: singleTaskMeta.value.statusLabel,
+    statusTone: singleTaskMeta.value.statusTone,
+    done: singleDone.value,
+    actionable: singleTaskMeta.value.actionable,
+    detail: singleTaskMeta.value.detail,
+    ctaLabel: singleTaskMeta.value.ctaLabel,
+    to: { name: 'profile-edit', hash: '#verification' },
     useUnlockSheet: false,
   },
   {
@@ -202,7 +294,7 @@ const remainingCount = computed(() => totalCount.value - doneCount.value)
 const isAllDone = computed(() => remainingCount.value === 0)
 const percent = computed(() => Math.round((doneCount.value / totalCount.value) * 100))
 
-// 次にやる1アクション（サーバー unlock.next_step と整合：Lv0は基本プロフ優先、Lv1は本人確認優先）
+// 次にやる1アクション（サーバー unlock.next_step とゴールドゴールに整合）
 const nextActionTask = computed(() => {
   const serverKey = unlock.value.nextStep?.key
   if (serverKey === 'basic_profile') {
@@ -219,11 +311,12 @@ const nextActionTask = computed(() => {
 })
 
 const progressHeading = computed(() => {
-  if (isAllDone.value) return 'プロフィール設定は完了しています'
+  if (isAllDone.value) return 'プロフィール・信頼設定はすべて完了しています'
+  if (isGold.value) return `ゴールド達成済み（残り${remainingCount.value}ステップ）`
   if (!isVerified.value && identifyStatus.value === IDENTIFY_STATUS.PENDING) {
     return `本人確認を審査中（残り${remainingCount.value}ステップ）`
   }
-  return `あと${remainingCount.value}ステップで体験を充実`
+  return `あと${remainingCount.value}ステップで信頼度・体験を充実`
 })
 
 const progressBarStyle = computed(() => ({ width: `${percent.value}%` }))
@@ -307,7 +400,7 @@ function goSelectedTask() {
             aria-valuemax="100"
             :aria-label="`プロフィール進捗 ${percent}%`"
           >
-            <div class="pc-bar-fill" :style="progressBarStyle" />
+            <div class="pc-bar-fill" :class="{ 'is-gold': isGold }" :style="progressBarStyle" />
           </div>
         </div>
 
@@ -359,6 +452,7 @@ function goSelectedTask() {
               'is-done': t.done,
               'is-warning': !t.done && t.statusTone === 'warning',
               'is-danger': !t.done && t.statusTone === 'danger',
+              'is-gold': !t.done && t.statusTone === 'gold',
             }"
             aria-hidden="true"
           >
@@ -391,14 +485,18 @@ function goSelectedTask() {
       </li>
     </ul>
 
-    <!-- 詳細ボトムシート（プロフィール・LCIQ・プラス・プラン用） -->
+    <!-- 詳細ボトムシート（プロフィール・LCIQ・独身証明・プラス・プラン用） -->
     <BottomSheet
       v-model="detailSheetOpen"
       :title="selectedTask?.title || ''"
       close-label="詳細を閉じる"
     >
       <div v-if="selectedTask" class="pc-sheet">
-        <div class="pc-sheet-icon" aria-hidden="true">
+        <div
+          class="pc-sheet-icon"
+          :class="{ 'is-gold': selectedTask.statusTone === 'gold' }"
+          aria-hidden="true"
+        >
           <component :is="selectedTask.icon" :size="28" :stroke-width="1.75" />
         </div>
         <p class="pc-sheet-desc">{{ selectedTask.detail }}</p>
@@ -524,6 +622,10 @@ function goSelectedTask() {
   border-radius: var(--radius-pill);
   background: var(--brand-primary);
   transition: width var(--dur-base) var(--ease-standard);
+}
+
+.pc-bar-fill.is-gold {
+  background: var(--trust-gold-ring);
 }
 
 .pc-toggle-btn {
@@ -660,6 +762,11 @@ function goSelectedTask() {
   color: var(--status-danger);
 }
 
+.pc-item-icon.is-gold {
+  background: var(--trust-gold-soft);
+  color: var(--trust-gold-text);
+}
+
 .pc-item-body {
   flex: 1 1 auto;
   min-width: 0;
@@ -715,6 +822,12 @@ function goSelectedTask() {
   color: var(--status-danger);
 }
 
+.pc-status-pill--gold {
+  background: var(--trust-gold-soft);
+  border: 1px solid var(--trust-gold-border);
+  color: var(--trust-gold-text);
+}
+
 .pc-item-chevron {
   color: var(--text-muted);
   flex-shrink: 0;
@@ -739,6 +852,11 @@ function goSelectedTask() {
   align-items: center;
   justify-content: center;
   margin-bottom: var(--space-3);
+}
+
+.pc-sheet-icon.is-gold {
+  background: var(--trust-gold-soft);
+  color: var(--trust-gold-text);
 }
 
 .pc-sheet-desc {

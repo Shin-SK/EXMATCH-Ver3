@@ -21,7 +21,7 @@ from rest_framework.test import APIClient
 
 from core.models import (
     UserProfile, ProfilePhoto, ProfileField, ProfileFieldValue,
-    Block, Match, Message, Report, VerificationSubmission, VerificationDocument,
+    Block, Footprint, Match, Message, Report, VerificationSubmission, VerificationDocument,
     MatchingRuleSet, MatchingRule,
 )
 from core.compat import score_candidate
@@ -301,7 +301,9 @@ class ProfilePhotoTestCase(LocalMediaTestCase):
         self.client.force_authenticate(user=self.user)
 
     def _make_image(self, name="test.jpg", size=100, content_type="image/jpeg"):
-        return SimpleUploadedFile(name, b"\xff\xd8\xff\xe0" + b"\x00" * size, content_type=content_type)
+        buf = BytesIO()
+        Image.new("RGB", (40, 40), "white").save(buf, format="JPEG")
+        return SimpleUploadedFile(name, buf.getvalue(), content_type=content_type)
 
     # --- 画像追加 ---
     def test_add_photo(self):
@@ -1011,7 +1013,7 @@ class ProfileListQueryCountTestCase(LocalMediaTestCase):
         self.assertTrue(all(len(row["photos"]) == 2 for row in response.data["results"]))
         self.assertTrue(all(row["profile_image_url"].endswith("-0.jpg") for row in response.data["results"]))
         self.assertEqual(small, large)
-        self.assertLessEqual(large, 8)
+        self.assertLessEqual(large, 9)
 
     def test_matches_list_query_count_is_constant(self):
         self.add_members(2, matched=True)
@@ -1345,3 +1347,185 @@ class APIRobustnessTestCase(LocalMediaTestCase):
         self.assertFalse(django_settings.ACCOUNT_LOGOUT_ON_GET)
         self.assertIn("default", django_settings.STORAGES)
         self.assertIn("staticfiles", django_settings.STORAGES)
+
+
+# ====================================================================== #
+# 信頼ランク（trust_tier）＆ セキュリティ徹底強化 回帰テスト
+# ====================================================================== #
+class TrustTierTestCase(LocalMediaTestCase):
+    def setUp(self):
+        self.member = User.objects.create_user(username="trust-member")
+        self.viewer = User.objects.create_user(username="trust-viewer")
+        self.member_api = APIClient()
+        self.member_api.force_authenticate(user=self.member)
+        self.viewer_api = APIClient()
+        self.viewer_api.force_authenticate(user=self.viewer)
+
+    def _check_all_views(self, expected_tier, expected_label):
+        me = self.member_api.get("/api/me/").data
+        self.assertEqual(me["trust_tier"], expected_tier)
+        self.assertEqual(me["trust_label"], expected_label)
+        self.assertEqual(me["unlock"]["trust_tier"], expected_tier)
+
+        detail = self.viewer_api.get(f"/api/profiles/{self.member.pk}/").data
+        self.assertEqual(detail["trust_tier"], expected_tier)
+        self.assertEqual(detail["trust_label"], expected_label)
+        # 他会員ペイロードに審査状態・unlock は一切露出しない
+        self.assertNotIn("identify_status", detail)
+        self.assertNotIn("unlock", detail)
+
+        listing = self.viewer_api.get("/api/profiles/").data["results"]
+        row = next(r for r in listing if r["id"] == self.member.pk)
+        self.assertEqual(row["trust_tier"], expected_tier)
+        self.assertEqual(row["trust_label"], expected_label)
+        return me
+
+    def test_trust_tier_four_levels_and_unlock_hints(self):
+        # 1) none（基本プロフ未完了）
+        me = self._check_all_views("none", "")
+        self.assertIsNotNone(me["unlock"]["trust_next_hint"])
+
+        # 2) navy（基本プロフ完了）
+        prof = self.member.userprofile
+        prof.nickname = "ゴールド太郎"
+        prof.gender = "male"
+        prof.date_of_birth = date(1992, 4, 1)
+        prof.main_area = "東京都 港区"
+        prof.bio = "真剣にパートナーを探しています。"
+        prof.save()
+        me = self._check_all_views("navy", "プロフィール入力済")
+        self.assertIn("LCIQ", me["unlock"]["trust_next_hint"])
+
+        # pending の身分証だけでは coral にならない
+        _approve_identity(self.member, status=VerificationSubmission.Status.PENDING)
+        prof.lciq_score = 110
+        prof.save(update_fields=["lciq_score"])
+        self._check_all_views("navy", "プロフィール入力済")
+
+        # 3) coral（基本プロフ + LCIQ + 本人確認承認）
+        _approve_identity(self.member, status=VerificationSubmission.Status.APPROVED)
+        me = self._check_all_views("coral", "LCIQ・本人確認済")
+        self.assertIn("独身証明書", me["unlock"]["trust_next_hint"])
+
+        # 4) gold（+ 独身証明承認）
+        _approve_identity(self.member, status=VerificationSubmission.Status.APPROVED, doc_type="single")
+        me = self._check_all_views("gold", "独身証明・フル確認済")
+        self.assertIsNone(me["unlock"]["trust_next_hint"])
+
+        # ChatThreadsAPI (UserBriefSerializer) でも gold が返る
+        Message.objects.create(sender=self.member, receiver=self.viewer, text="よろしく")
+        threads = self.viewer_api.get("/api/chats/").data["results"]
+        self.assertEqual(threads[0]["partner"]["trust_tier"], "gold")
+        self.assertEqual(threads[0]["partner"]["trust_label"], "独身証明・フル確認済")
+
+    def test_footprints_query_count_remains_constant_with_trust_tier(self):
+        def add_footprints(count, start):
+            for i in range(start, start + count):
+                u = User.objects.create_user(username=f"fp-trust-{i}")
+                u.userprofile.nickname = f"足跡{i}"
+                u.userprofile.gender = "female"
+                u.userprofile.date_of_birth = date(1994, 1, 1)
+                u.userprofile.main_area = "東京"
+                u.userprofile.bio = "こんにちは"
+                u.userprofile.lciq_score = 100
+                u.userprofile.save()
+                _approve_identity(u)
+                _approve_identity(u, doc_type="single")
+                Footprint.objects.create(from_user=u, to_user=self.viewer)
+
+        add_footprints(2, 1)
+        self.viewer_api.get("/api/footprints/")
+        with CaptureQueriesContext(connection) as small:
+            self.assertEqual(self.viewer_api.get("/api/footprints/").status_code, 200)
+
+        add_footprints(6, 3)
+        with CaptureQueriesContext(connection) as large:
+            res = self.viewer_api.get("/api/footprints/")
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(all(r["from_user"]["trust_tier"] == "gold" for r in res.data["results"]))
+        self.assertEqual(len(small.captured_queries), len(large.captured_queries))
+
+
+class SecurityHardeningTestCase(LocalMediaTestCase):
+    def setUp(self):
+        cache.clear()
+        self.alice = User.objects.create_user(username="sec-alice")
+        self.bob = User.objects.create_user(username="sec-bob")
+        self.api = APIClient()
+        self.api.force_authenticate(user=self.alice)
+
+    def test_spoofed_non_image_upload_rejected_on_all_upload_endpoints(self):
+        spoofed_payloads = [
+            SimpleUploadedFile("evil.jpg", b"<html><script>alert(1)</script></html>", content_type="image/jpeg"),
+            SimpleUploadedFile("evil.png", b"<svg onload=alert(1)></svg>", content_type="image/png"),
+            SimpleUploadedFile("empty.jpg", b"", content_type="image/jpeg"),
+        ]
+        for upload in spoofed_payloads:
+            for endpoint, extra in (
+                ("/api/me/photos/", {}),
+                ("/api/me/avatar/", {}),
+                ("/api/me/lciq-image/", {}),
+                ("/api/verifications/", {"doc_type": "identify"}),
+            ):
+                upload.seek(0)
+                res = self.api.post(endpoint, {**extra, "image": upload}, format="multipart")
+                self.assertEqual(res.status_code, 400, f"{endpoint} accepted spoofed {upload.name}")
+
+    def test_blocked_user_cut_off_from_all_interaction_endpoints(self):
+        _approve_identity(self.alice)
+        Match.objects.create(from_user=self.alice, to_user=self.bob, status="matched")
+        Block.objects.create(blocker=self.bob, blocked=self.alice)
+
+        self.assertEqual(self.api.get(f"/api/profiles/{self.bob.pk}/").status_code, 404)
+        self.assertEqual(self.api.post("/api/like/", {"user_id": self.bob.pk}, format="json").status_code, 404)
+        self.assertEqual(self.api.get(f"/api/chats/{self.bob.pk}/messages/").status_code, 403)
+        self.assertEqual(
+            self.api.post(f"/api/chats/{self.bob.pk}/messages/", {"text": "hi"}, format="json").status_code,
+            403,
+        )
+        self.assertEqual(self.api.post(f"/api/footprints/{self.bob.pk}/touch/").status_code, 403)
+        rec_ids = [r["id"] for r in self.api.get("/api/recommendations/").data["items"]]
+        self.assertNotIn(self.bob.pk, rec_ids)
+
+    def test_idor_prevents_access_to_others_photos_verifications_and_payments(self):
+        from payments.models import Payment
+
+        bob_photo = ProfilePhoto.objects.create(user=self.bob, image="profiles/bob.jpg", order=0)
+        bob_verif = VerificationSubmission.objects.create(user=self.bob, doc_type="identify")
+        Payment.objects.create(
+            user=self.bob,
+            plan="standard_1m",
+            checkout_session_id="cs_test_bob_only_session",
+        )
+
+        self.assertEqual(self.api.delete(f"/api/me/photos/{bob_photo.pk}/").status_code, 404)
+        self.assertEqual(
+            self.api.post("/api/me/photos/reorder/", {"ordered_ids": [bob_photo.pk]}, format="json").status_code,
+            400,
+        )
+        self.assertEqual(self.api.delete(f"/api/verifications/{bob_verif.pk}/").status_code, 404)
+        status_res = self.api.get("/api/payments/status/", {"session_id": "cs_test_bob_only_session"})
+        self.assertEqual(status_res.status_code, 200)
+        self.assertEqual(status_res.data["status"], "pending")
+
+    def test_input_length_limits_enforced_on_bio_and_custom_fields(self):
+        bio_res = self.api.patch("/api/me/", {"bio": "あ" * 2001}, format="json")
+        self.assertEqual(bio_res.status_code, 400)
+        self.assertIn("bio", bio_res.data)
+
+        field = ProfileField.objects.create(field_key="long-test", field_label="長文", field_type="text")
+        cf_res = self.api.patch("/api/me/custom-fields/", {field.field_key: "x" * 1001}, format="json")
+        self.assertEqual(cf_res.status_code, 400)
+        self.assertEqual(cf_res.data.get("code"), "VALUE_TOO_LONG")
+
+    def test_deactivated_user_rejected_on_footprint_and_report(self):
+        retired = User.objects.create_user(username="sec-retired", is_active=False)
+        self.assertEqual(self.api.post(f"/api/footprints/{retired.pk}/touch/").status_code, 404)
+        self.assertEqual(
+            self.api.post(
+                "/api/reports/",
+                {"reported_id": retired.pk, "reason": "spam"},
+                format="json",
+            ).status_code,
+            404,
+        )

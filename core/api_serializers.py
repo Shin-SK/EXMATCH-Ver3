@@ -11,6 +11,7 @@ from .models import (
 )
 from .unlock import (
     IDENTIFY_STATUS_NONE,
+    build_trust_summary,
     build_unlock_state,
     identify_status_for,
     is_photo_blurred_for_viewer,
@@ -86,6 +87,8 @@ class ProfileSerializer(serializers.ModelSerializer):
     longitude           = serializers.SerializerMethodField()
     # 後方互換: 旧DBカラムではなく正本（identify 承認済み = UserProfile.is_verified）を返す
     id_doc_verified     = serializers.SerializerMethodField()
+    trust_tier          = serializers.SerializerMethodField()
+    trust_label         = serializers.SerializerMethodField()
 
     class Meta:
         model  = UserProfile
@@ -98,6 +101,7 @@ class ProfileSerializer(serializers.ModelSerializer):
             "lciq_score","id_doc_verified",
             "latitude","longitude",
             "verification_badge","verification_count",
+            "trust_tier","trust_label",
             "is_profile_complete",                           # ★追加
         )
 
@@ -128,6 +132,18 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     def get_id_doc_verified(self, obj):
         return self._identify_status(obj) == VerificationSubmission.Status.APPROVED
+
+    def _trust_summary(self, obj):
+        cache = self.__dict__.setdefault("_trust_summary_cache", {})
+        if obj.user_id not in cache:
+            cache[obj.user_id] = build_trust_summary(obj.user, profile=obj)
+        return cache[obj.user_id]
+
+    def get_trust_tier(self, obj):
+        return self._trust_summary(obj)["trust_tier"]
+
+    def get_trust_label(self, obj):
+        return self._trust_summary(obj)["trust_label"]
 
     def get_lciq_image_url(self, obj):
         f = getattr(obj, "lciq_image", None)
@@ -251,6 +267,7 @@ class PublicProfileSerializer(ProfileSerializer):
             "id", "nickname", "bio", "main_area", "age", "profile_image_url",
             "photos", "blood_type", "gender", "lciq_score",
             "verification_badge", "verification_count", "has_option",
+            "trust_tier", "trust_label",
             "viewer_photo_blurred",
         )
 
@@ -261,12 +278,15 @@ class PublicProfileSerializer(ProfileSerializer):
 class ProfileUpdateSerializer(serializers.ModelSerializer):
     # 空文字を null として受け付ける（必須ではないため）
     date_of_birth      = serializers.DateField(required=False, allow_null=True)
-    blood_type         = serializers.CharField(required=False, allow_null=True, allow_blank=True)
-    gender             = serializers.CharField(required=False, allow_null=True, allow_blank=True)
-    sexual_object_pref = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    blood_type         = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=2)
+    gender             = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=10)
+    sexual_object_pref = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=10)
     main_area          = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=100)
-    bio                = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    bio                = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=2000)
     nickname           = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=50)
+    lciq_score         = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=999)
+    latitude           = serializers.FloatField(required=False, allow_null=True, min_value=-90.0, max_value=90.0)
+    longitude          = serializers.FloatField(required=False, allow_null=True, min_value=-180.0, max_value=180.0)
 
     class Meta:
         model = UserProfile
@@ -335,10 +355,27 @@ class UserBriefSerializer(serializers.ModelSerializer):
     main_area = serializers.SerializerMethodField()
     age = serializers.SerializerMethodField()
     lciq_score = serializers.SerializerMethodField()
+    trust_tier = serializers.SerializerMethodField()
+    trust_label = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ("id", "username", "nickname", "profile_image_url", "main_area", "age", "lciq_score")
+        fields = (
+            "id", "username", "nickname", "profile_image_url",
+            "main_area", "age", "lciq_score", "trust_tier", "trust_label",
+        )
+
+    def _trust_summary(self, obj):
+        cache = self.__dict__.setdefault("_trust_summary_cache", {})
+        if obj.pk not in cache:
+            cache[obj.pk] = build_trust_summary(obj, profile=getattr(obj, "userprofile", None))
+        return cache[obj.pk]
+
+    def get_trust_tier(self, obj):
+        return self._trust_summary(obj)["trust_tier"]
+
+    def get_trust_label(self, obj):
+        return self._trust_summary(obj)["trust_label"]
 
     def get_nickname(self, obj):
         prof = getattr(obj, "userprofile", None)

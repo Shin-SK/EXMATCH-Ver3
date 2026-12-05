@@ -143,6 +143,8 @@ REST_FRAMEWORK = {
         "user":    "120/minute",
         "contact": "5/hour",
         "like":    "60/minute",
+        "block":   "30/minute",
+        "report":  "20/hour",
         "message": "30/minute",
         "upload":  "20/hour",
         "dj_rest_auth": "20/minute",

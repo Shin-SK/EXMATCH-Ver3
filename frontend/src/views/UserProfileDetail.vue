@@ -7,11 +7,14 @@ import {
   IconCheck,
   IconChevronLeft,
   IconCircleCheck,
+  IconCrown,
   IconDots,
   IconHeart,
   IconLoader2,
   IconLock,
   IconMessageCircle,
+  IconRosetteDiscountCheckFilled,
+  IconShieldCheck,
   IconSparkles,
   IconUserCheck,
   IconUserX,
@@ -127,6 +130,47 @@ const compatReasons = computed(() =>
   Array.isArray(prof.value?.compat_reasons) ? prof.value.compat_reasons.slice(0, 3) : [],
 )
 
+const VALID_TIERS = new Set(['none', 'navy', 'coral', 'gold'])
+
+const trustTier = computed(() => {
+  const u = prof.value
+  if (!u) return 'none'
+  if (VALID_TIERS.has(u.trust_tier)) return u.trust_tier
+  if (Number(u.verification_count || 0) >= 2 && u.lciq_score != null) return 'gold'
+  if (Boolean(u.verification_badge) && u.lciq_score != null) return 'coral'
+  if (u.nickname && u.main_area && u.bio) return 'navy'
+  return 'none'
+})
+
+const trustMeta = computed(() => {
+  const apiLabel = prof.value?.trust_label
+  if (trustTier.value === 'gold') {
+    return {
+      tier: 'gold',
+      icon: IconCrown,
+      title: apiLabel || '独身証明・フル確認済',
+      desc: '基本プロフィール・LCIQ診断・本人確認・独身証明書をすべて提出済みの信頼会員です。',
+    }
+  }
+  if (trustTier.value === 'coral') {
+    return {
+      tier: 'coral',
+      icon: IconRosetteDiscountCheckFilled,
+      title: apiLabel || 'LCIQ・本人確認済',
+      desc: '基本プロフィール・LCIQ診断・公的本人確認を完了しています。',
+    }
+  }
+  if (trustTier.value === 'navy') {
+    return {
+      tier: 'navy',
+      icon: IconShieldCheck,
+      title: apiLabel || 'プロフィール入力済',
+      desc: '基本プロフィールをすべて登録しています。',
+    }
+  }
+  return null
+})
+
 const basicProfileRows = computed(() => {
   const u = prof.value
   if (!u) return []
@@ -142,8 +186,8 @@ const basicProfileRows = computed(() => {
       numeric: true,
     },
     {
-      label: '本人確認',
-      value: u.verification_badge ? '確認済み' : '',
+      label: '信頼ランク',
+      value: trustMeta.value?.title || (u.verification_badge ? '本人確認済み' : ''),
       numeric: false,
     },
   ]
@@ -332,6 +376,22 @@ watch(
     <template v-else-if="prof">
       <!-- 1. 写真・基本ヒーロー -->
       <ProfileCard :user="prof" :show-pairs="false" @unlock="openUnlock('photo')" />
+
+      <!-- 1.5 信頼ランク表示（none以外・静かで信頼感ある表現） -->
+      <section
+        v-if="trustMeta"
+        class="pd-trust-card"
+        :class="`pd-trust-card--${trustMeta.tier}`"
+        aria-label="信頼ランク"
+      >
+        <div class="pd-trust-card__icon" aria-hidden="true">
+          <component :is="trustMeta.icon" :size="20" :stroke-width="1.9" />
+        </div>
+        <div class="pd-trust-card__body">
+          <p class="pd-trust-card__title">{{ trustMeta.title }}</p>
+          <p class="pd-trust-card__desc">{{ trustMeta.desc }}</p>
+        </div>
+      </section>
 
       <!-- 2. 自己紹介カード -->
       <section class="pd-card" aria-labelledby="pd-bio-heading">
