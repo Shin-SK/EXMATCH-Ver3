@@ -17,8 +17,8 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        theme_color: '#111111',
-        background_color: '#ffffff',
+        theme_color: '#FFFFFF',
+        background_color: '#FFFFFF',
         icons: [
           { src: '/192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
           { src: '/512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
@@ -39,7 +39,7 @@ export default defineConfig({
         sourceMap: true,
         // node_modules（bootstrap等）由来の警告を抑制
         quietDeps: true,
-        // deprecation warning を種類ごと黙らせる（今回のログに出てるやつ）
+        // deprecation warning を種類ごと黙らせる
         silenceDeprecations: ['import', 'global-builtin', 'color-functions', 'if-function'],
       },
     },

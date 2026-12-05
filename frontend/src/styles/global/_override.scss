@@ -1,75 +1,179 @@
-@use "global" as *;
+/* frontend/src/styles/global/_override.scss
+ * Bootstrap 5.3 component overrides bound strictly to semantic tokens
+ */
 
 /* ─── Bootstrap Card 上書き ─── */
 .card {
-  border: none;
-  border-radius: 12px;
-  box-shadow: none;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  color: var(--text-primary);
 }
 
 .card-header {
   background: none;
   border-bottom: none;
-  padding: 16px 16px 0;
-  font-size: 0.9rem;
+  padding: var(--space-4) var(--space-4) 0;
+  font-size: var(--text-md);
+  color: var(--text-primary);
 }
 
 .card-body {
-  padding: 16px;
+  padding: var(--space-4);
 }
 
-/* ─── Bootstrap Form 上書き ─── */
+/* ─── Bootstrap Form 上書き（16px下限・44pxタップ保証） ─── */
 .form-control,
 .form-select {
-  border: none;
-  background-color: #f5f7f9;
-  border-radius: 8px;
-  padding: 10px 12px;
-  transition: background-color 0.2s;
-  &:focus {
-    background-color: #eef1f5;
-    box-shadow: none;
+  min-height: var(--tap-min);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  transition: background-color var(--dur-fast) var(--ease-standard),
+              border-color var(--dur-fast) var(--ease-standard),
+              box-shadow var(--dur-fast) var(--ease-standard);
+
+  &::placeholder {
+    color: var(--text-muted);
   }
+
+  &:focus {
+    color: var(--text-primary);
+    background-color: var(--bg-surface);
+    border-color: var(--brand-primary);
+    box-shadow: 0 0 0 3px var(--brand-primary-soft);
+  }
+
+  &:disabled {
+    background-color: var(--bg-subtle);
+    color: var(--text-muted);
+    opacity: 0.72;
+  }
+}
+
+textarea.form-control {
+  min-height: 88px;
+  border-radius: var(--radius-sm);
 }
 
 .form-label {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   font-weight: 600;
-  color: #555;
-  margin-bottom: 4px;
+  color: var(--text-secondary);
+  margin-bottom: var(--space-1);
 }
 
-/* ─── Bootstrap btn-outline 上書き ─── */
+/* ─── Bootstrap Button トークン連携 ─── */
+.btn {
+  min-height: var(--tap-min);
+  font-weight: 600;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--dur-fast) var(--ease-standard),
+              border-color var(--dur-fast) var(--ease-standard),
+              color var(--dur-fast) var(--ease-standard),
+              opacity var(--dur-fast) var(--ease-standard);
+}
+
+.btn-sm {
+  min-height: 36px;
+}
+
+.btn-primary {
+  --bs-btn-color: var(--text-inverse);
+  --bs-btn-bg: var(--brand-primary);
+  --bs-btn-border-color: var(--brand-primary);
+  --bs-btn-hover-color: var(--text-inverse);
+  --bs-btn-hover-bg: var(--brand-primary-hover);
+  --bs-btn-hover-border-color: var(--brand-primary-hover);
+  --bs-btn-active-color: var(--text-inverse);
+  --bs-btn-active-bg: var(--brand-primary-active);
+  --bs-btn-active-border-color: var(--brand-primary-active);
+  --bs-btn-disabled-color: var(--text-inverse);
+  --bs-btn-disabled-bg: var(--brand-primary);
+  --bs-btn-disabled-border-color: var(--brand-primary);
+  border-radius: var(--radius-pill);
+}
+
 .btn-outline-primary {
-  border-color: $mc;
-  color: $mc;
-  border-radius: 100px;
-  &:hover,
-  &.active,
-  &:active {
-    background-color: $mc;
-    border-color: $mc;
-    color: #fff;
-  }
+  --bs-btn-color: var(--brand-primary);
+  --bs-btn-border-color: var(--brand-primary);
+  --bs-btn-hover-color: var(--text-inverse);
+  --bs-btn-hover-bg: var(--brand-primary);
+  --bs-btn-hover-border-color: var(--brand-primary);
+  --bs-btn-active-color: var(--text-inverse);
+  --bs-btn-active-bg: var(--brand-primary-active);
+  --bs-btn-active-border-color: var(--brand-primary-active);
+  border-radius: var(--radius-pill);
 }
 
 .btn-check:checked + .btn-outline-primary {
-  background-color: $mc;
-  border-color: $mc;
-  color: #fff;
+  background-color: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: var(--text-inverse);
 }
 
 .btn-outline-secondary {
-  border-radius: 100px;
+  --bs-btn-color: var(--text-primary);
+  --bs-btn-border-color: var(--border-default);
+  --bs-btn-hover-color: var(--text-primary);
+  --bs-btn-hover-bg: var(--bg-subtle);
+  --bs-btn-hover-border-color: var(--border-strong);
+  --bs-btn-active-color: var(--text-primary);
+  --bs-btn-active-bg: var(--bg-subtle);
+  --bs-btn-active-border-color: var(--border-strong);
+  border-radius: var(--radius-pill);
+}
+
+.btn-outline-danger {
+  --bs-btn-color: var(--status-danger);
+  --bs-btn-border-color: var(--status-danger);
+  --bs-btn-hover-color: var(--text-inverse);
+  --bs-btn-hover-bg: var(--status-danger);
+  --bs-btn-hover-border-color: var(--status-danger);
+  --bs-btn-active-color: var(--text-inverse);
+  --bs-btn-active-bg: var(--status-danger-hover);
+  --bs-btn-active-border-color: var(--status-danger-hover);
+  border-radius: var(--radius-pill);
 }
 
 /* ─── Alert 上書き ─── */
 .alert {
-  border: none;
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
 }
 
-/* ─── Badge 上書き ─── */
+.alert-danger {
+  background-color: var(--status-danger-soft);
+  color: var(--status-danger);
+}
+
+.alert-success {
+  background-color: var(--status-success-soft);
+  color: var(--status-success);
+}
+
+.alert-warning {
+  background-color: var(--status-warning-soft);
+  color: var(--status-warning);
+}
+
+.alert-info {
+  background-color: var(--brand-primary-soft);
+  color: var(--brand-primary);
+}
+
+/* ─── Badge & Text ユーティリティ整合 ─── */
 .badge {
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.text-muted {
+  color: var(--text-muted) !important;
 }

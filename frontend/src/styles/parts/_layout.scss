@@ -1,54 +1,99 @@
-/* src/styles/parts/_layout.scss */
-:root{
-  --sat: env(safe-area-inset-top);
-  --sab: env(safe-area-inset-bottom);
-  --header-h: 0px;
-  --footer-h: 64px;
+/* src/styles/parts/_layout.scss
+ * Mobile-first 430px centered app shell & WebView safe-area baseline (UI_GUIDE §5)
+ */
+
+:root {
+  --sat: var(--safe-top);
+  --sab: var(--safe-bottom);
   --app-h: 100vh;
 }
-@supports (height: 100dvh) { :root{ --app-h: 100dvh; } }
-@supports (height: 100svh) { :root{ --app-h: 100svh; } }
 
-html, body, #app { height: var(--app-h); }
-body { overflow: hidden; }
-body.lp-scroll { overflow-y: auto !important; }
-
-/* main-scroll: 全幅でスクロール → スクロールバーはブラウザ端に出る */
-.main-scroll {
-  height: calc(var(--app-h) - var(--header-h) - var(--footer-h));
-  overflow: auto;
-}
-
-/* PWAだけ下を安全域ぶん引く */
-@media (display-mode: standalone){
-  .main-scroll{
-    height: calc(var(--app-h) - var(--header-h) - var(--footer-h) - env(safe-area-inset-bottom));
+/* Fallback order: 100vh -> 100svh -> 100dvh */
+@supports (height: 100svh) {
+  :root {
+    --app-h: 100svh;
   }
 }
 
-#app{
-  margin-top: env(safe-area-inset-top);
+@supports (height: 100dvh) {
+  :root {
+    --app-h: 100dvh;
+  }
 }
 
-.home{
-  padding-top: var(--sat);
+html,
+body,
+#app {
+  height: var(--app-h);
+  width: 100%;
+  margin: 0;
+  padding: 0;
 }
 
-.app-footer-fixed {
-  position: fixed;
-  left: 0; right: 0; bottom: 0;
-  height: var(--footer-h);
-  z-index: 1030;
-  padding-bottom: env(safe-area-inset-bottom);
+body {
+  overflow: hidden;
+  overscroll-behavior-y: none;
+  background: var(--bg-backdrop);
+  color: var(--text-primary);
+}
+
+/* 公開LP (/home) はドキュメント全体スクロールを許可 */
+body.lp-scroll {
+  overflow-y: auto !important;
+  height: auto;
+  min-height: var(--app-h);
+  background: var(--bg-surface);
+}
+
+.home {
+  padding-top: var(--safe-top);
+}
+
+/* ─── Centered Mobile App Shell (max-width: 430px on PC) ─── */
+.app-backdrop {
+  width: 100%;
+  min-height: var(--app-h);
+  height: var(--app-h);
+  background: var(--bg-backdrop);
   display: flex;
-  align-items: center;
-  background: #fff;
-  border-top: 1px solid #eee;
-  height: calc(var(--footer-h) + env(safe-area-inset-bottom));
+  justify-content: center;
 }
 
-@media (display-mode: standalone){
-  .app-footer-fixed{
-    padding-bottom: env(safe-area-inset-bottom);
+.app-shell {
+  position: relative;
+  width: 100%;
+  max-width: var(--shell-max-w);
+  height: var(--app-h);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: var(--safe-top);
+
+  @media (min-width: 480px) {
+    box-shadow: 0 0 0 1px var(--border-default), var(--shadow-shell);
   }
+}
+
+.app-shell.guest-shell,
+.app-shell.shell-no-footer {
+  --footer-h: 0px;
+}
+
+.main-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: none;
+  padding-bottom: calc(var(--footer-h) + var(--safe-bottom));
+}
+
+/* シェル内部のコンテナは16pxガター・100%幅に統一 */
+.app-shell .container,
+.app-container {
+  width: 100%;
+  max-width: 100%;
+  padding-inline: var(--space-4);
 }

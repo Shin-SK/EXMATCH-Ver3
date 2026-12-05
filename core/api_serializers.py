@@ -32,6 +32,70 @@ class UserMiniSerializer(serializers.ModelSerializer):
         model = User
         fields = ("id", "username")
 
+
+IDENTIFY_STATUS_NONE = "none"
+
+
+def _prefetched(instance, name):
+    """prefetch_related 済みなら一覧（list）を、未取得なら None を返す。"""
+    return getattr(instance, "_prefetched_objects_cache", {}).get(name)
+
+
+def _ordered_photos(user):
+    """
+    ユーザーの ProfilePhoto を (order, created_at) 順で返す。
+    `profile_photos` が prefetch 済みならクエリを発行しない（一覧の N+1 対策）。
+    """
+    photos = _prefetched(user, "profile_photos")
+    if photos is None:
+        return list(ProfilePhoto.objects.filter(user=user).order_by("order", "created_at"))
+    return sorted(photos, key=lambda p: (p.order, p.created_at))
+
+
+def _main_photo_url(user, legacy_image, abs_url):
+    """ProfilePhoto（正本）の先頭 → 旧 profile_image の順でメイン画像URLを返す。"""
+    photos = _ordered_photos(user)
+    main = photos[0] if photos else None
+    if main and main.image and getattr(main.image, "name", ""):
+        return abs_url(main.image.url)
+    if legacy_image and getattr(legacy_image, "name", ""):
+        return abs_url(legacy_image.url)
+    return None
+
+
+def identify_status_for(user):
+    """
+    最新の身分証明書（identify）提出の審査状態を返す: "none" | "pending" | "approved" | "rejected"。
+    `verifications` が prefetch 済みならクエリを発行しない。
+    """
+    identify = VerificationSubmission.DocType.IDENTIFY
+    rows = _prefetched(user, "verifications")
+    if rows is not None:
+        rows = sorted((v for v in rows if v.doc_type == identify),
+                      key=lambda v: v.submitted_at, reverse=True)
+        status = rows[0].status if rows else None
+    else:
+        status = (user.verifications.filter(doc_type=identify)
+                  .order_by("-submitted_at").values_list("status", flat=True).first())
+    return status or IDENTIFY_STATUS_NONE
+
+
+def viewer_is_verified(request):
+    """
+    閲覧者の本人確認状態（UserProfile.is_verified と同一判定）をリクエスト単位でキャッシュして返す。
+    一覧シリアライズ時に閲覧者分のクエリが行数ぶん発行されないようにする。
+    """
+    user = getattr(request, "user", None)
+    if not user or not user.is_authenticated:
+        return False
+    cached = getattr(request, "_exm_viewer_is_verified", None)
+    if cached is None:
+        profile = getattr(user, "userprofile", None)
+        cached = bool(profile and profile.is_verified)
+        request._exm_viewer_is_verified = cached
+    return cached
+
+
 class ProfileSerializer(serializers.ModelSerializer):
     id                  = serializers.SerializerMethodField()   # user.id を返す
     username            = serializers.SerializerMethodField()
@@ -44,6 +108,8 @@ class ProfileSerializer(serializers.ModelSerializer):
     is_profile_complete = serializers.SerializerMethodField()   # ★追加
     latitude            = serializers.SerializerMethodField()
     longitude           = serializers.SerializerMethodField()
+    # 後方互換: 旧DBカラムではなく正本（identify 承認済み = UserProfile.is_verified）を返す
+    id_doc_verified     = serializers.SerializerMethodField()
 
     class Meta:
         model  = UserProfile
@@ -72,17 +138,20 @@ class ProfileSerializer(serializers.ModelSerializer):
 
     def get_profile_image_url(self, obj):
         # ProfilePhoto が正本。なければ旧 profile_image にフォールバック
-        main = ProfilePhoto.objects.filter(user=obj.user).order_by('order', 'created_at').first()
-        if main and main.image and getattr(main.image, "name", ""):
-            return self._abs_url(main.image.url)
-        f = getattr(obj, "profile_image", None)
-        if f and getattr(f, "name", ""):
-            return self._abs_url(f.url)
-        return None
+        return _main_photo_url(obj.user, getattr(obj, "profile_image", None), self._abs_url)
 
     def get_photos(self, obj):
-        photos = ProfilePhoto.objects.filter(user=obj.user).order_by('order', 'created_at')
+        photos = _ordered_photos(obj.user)
         return ProfilePhotoSerializer(photos, many=True, context=self.context).data
+
+    def _identify_status(self, obj):
+        cache = self.__dict__.setdefault("_identify_status_cache", {})
+        if obj.user_id not in cache:
+            cache[obj.user_id] = identify_status_for(obj.user)
+        return cache[obj.user_id]
+
+    def get_id_doc_verified(self, obj):
+        return self._identify_status(obj) == VerificationSubmission.Status.APPROVED
 
     def get_lciq_image_url(self, obj):
         f = getattr(obj, "lciq_image", None)
@@ -118,6 +187,11 @@ class ProfileSerializer(serializers.ModelSerializer):
         # annotate 済みなら DB アクセスしない
         if hasattr(obj, '_verification_count'):
             return obj._verification_count
+        # prefetch 済みなら Python 側で集計（承認済み doc_type の種類数）
+        rows = _prefetched(obj.user, "verifications")
+        if rows is not None:
+            approved = VerificationSubmission.Status.APPROVED
+            return len({v.doc_type for v in rows if v.status == approved})
         return obj.verification_count
 
     # ------- ここが肝：オンボーディング step1 の必須項目で判定 -------
@@ -129,15 +203,45 @@ class ProfileSerializer(serializers.ModelSerializer):
 
 
 
+class MeSerializer(ProfileSerializer):
+    """
+    本人専用（/api/me/ 系）。他会員向けの ProfileSerializer には審査状態を載せない。
+    - is_verified    : 身分証明書（identify）が承認済みか（core の権限判定と同一の正本）
+    - identify_status: "none" | "pending" | "approved" | "rejected"
+    - id_doc_verified: is_verified と同値の後方互換エイリアス（非推奨）
+    """
+    is_verified     = serializers.SerializerMethodField()
+    identify_status = serializers.SerializerMethodField()
+
+    class Meta(ProfileSerializer.Meta):
+        fields = ProfileSerializer.Meta.fields + ("is_verified", "identify_status")
+
+    def get_is_verified(self, obj):
+        return self._identify_status(obj) == VerificationSubmission.Status.APPROVED
+
+    def get_identify_status(self, obj):
+        return self._identify_status(obj)
+
+
 class PublicProfileSerializer(ProfileSerializer):
     has_option = serializers.BooleanField(read_only=True)
+    # 閲覧者が未本人確認（かつ本人以外のプロフィール）なら True。段階的解放UIの正本シグナル
+    viewer_photo_blurred = serializers.SerializerMethodField()
 
     class Meta(ProfileSerializer.Meta):
         fields = (
             "id", "nickname", "bio", "main_area", "age", "profile_image_url",
             "photos", "blood_type", "gender", "lciq_score",
             "verification_badge", "verification_count", "has_option",
+            "viewer_photo_blurred",
         )
+
+    def get_viewer_photo_blurred(self, obj):
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user is not None and user.is_authenticated and obj.user_id == user.id:
+            return False
+        return not viewer_is_verified(request)
 
 
 class ProfileUpdateSerializer(serializers.ModelSerializer):
@@ -228,17 +332,10 @@ class UserBriefSerializer(serializers.ModelSerializer):
 
     def get_profile_image_url(self, obj):
         req = self.context.get("request")
-        # ProfilePhoto が正本
-        main = ProfilePhoto.objects.filter(user=obj).order_by('order', 'created_at').first()
-        if main and main.image and getattr(main.image, "name", ""):
-            url = main.image.url
-            return req.build_absolute_uri(url) if req else url
-        # フォールバック: 旧 profile_image
+        abs_url = lambda url: req.build_absolute_uri(url) if (req and url) else url
+        # ProfilePhoto が正本 → フォールバック: 旧 profile_image
         prof = getattr(obj, "userprofile", None)
-        if prof and prof.profile_image and hasattr(prof.profile_image, "url"):
-            url = prof.profile_image.url
-            return req.build_absolute_uri(url) if req else url
-        return None
+        return _main_photo_url(obj, getattr(prof, "profile_image", None), abs_url)
 
     def get_main_area(self, obj):
         prof = getattr(obj, "userprofile", None)

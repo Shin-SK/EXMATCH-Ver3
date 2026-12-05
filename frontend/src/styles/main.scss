@@ -1,8 +1,9 @@
-// [1] グローバル読み込み
+// [1] グローバル読み込み（トークン最優先）
 
-@use "global/global" as *; 
-@use "global/override";
+@use "global/tokens";
+@use "global/global" as *;
 @use "global/reset";
+@use "global/override";
 
 // [2] パーツやページSCSS読み込み
 
@@ -36,5 +37,5 @@
 
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: 3px;
+  outline-offset: 2px;
 }

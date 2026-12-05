@@ -78,3 +78,58 @@ def score_candidate(viewer_profile, candidate_profile, rules) -> dict:
     reasons = reasons[:3]
 
     return {"eligible": True, "score": score, "reasons": reasons}
+
+
+def load_global_rules(create=False):
+    """
+    グローバル採点ルール（有効かつ desired_value 非空）を返す。
+    create=False の場合は GET 時に DB 書き込みを発生させない（ルールセット未作成なら []）。
+    """
+    from core.models import MatchingRuleSet
+
+    if create:
+        ruleset, _ = MatchingRuleSet.objects.get_or_create(
+            name="default", defaults={"is_active": True}
+        )
+    else:
+        ruleset = MatchingRuleSet.objects.filter(name="default").first()
+        if ruleset is None:
+            return []
+    if not ruleset.is_active:
+        return []
+    return list(
+        ruleset.rules
+        .filter(enabled=True)
+        .exclude(desired_value="")
+        .select_related("field")
+    )
+
+
+def compat_percent(score, rules):
+    """
+    bonus ルールの満点（weight 合計）に対する達成率を 0〜100 の int で返す。
+    bonus ルールが無い（満点 0）場合は算出不能として None。
+    """
+    max_points = sum(rule.weight for rule in rules if rule.mode == "bonus")
+    if max_points <= 0:
+        return None
+    return max(0, min(100, round(score * 100 / max_points)))
+
+
+def compat_summary(viewer_profile, candidate_profile, rules) -> dict:
+    """
+    プロフィール詳細向けの相性サマリー（score_candidate を再利用）。
+    返却: {"compat_score": int(0-100) | None, "compat_reasons": [str, ...最大3件]}
+    - 自分自身・対象外（must 不一致/性指向不一致/ブロック）・bonus ルール無し → score は None
+    """
+    empty = {"compat_score": None, "compat_reasons": []}
+    if viewer_profile.user_id == candidate_profile.user_id:
+        return empty
+    rules = list(rules)
+    result = score_candidate(viewer_profile, candidate_profile, rules)
+    if not result["eligible"]:
+        return empty
+    return {
+        "compat_score": compat_percent(result["score"], rules),
+        "compat_reasons": [reason["label"] for reason in result["reasons"]],
+    }

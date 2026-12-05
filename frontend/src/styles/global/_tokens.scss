@@ -1,0 +1,215 @@
+// frontend/src/styles/global/_tokens.scss
+// Single Source of Truth for EXMATCH semantic design tokens & multi-brand theming
+
+:root,
+[data-brand="exmatch"] {
+  /* === Surface & Canvas === */
+  --bg-backdrop: #eaecef;              // PC表示時の430pxシェル外側背景
+  --bg-canvas: #f5f7f9;                // アプリ内の基本背景
+  --bg-surface: #ffffff;               // カード・ボトムナビ・シート面
+  --bg-elevated: #ffffff;              // 浮き上がるモーダル・ドロップダウン面
+  --bg-subtle: #f1f4f7;                // フォーム入力欄・補助面
+  --bg-tint: #eaf2f4;                  // EXMATCH 淡ブルーグレー面（旧 $lb）
+  --bg-overlay: rgba(15, 23, 42, 0.48); // シート・モーダル背景暗幕
+
+  /* === Text === */
+  --text-primary: #182230;             // 見出し・本文主テキスト（コントラスト比 > 14:1）
+  --text-secondary: #4e5d70;           // 補助情報・サブタイトル（コントラスト比 > 6.5:1）
+  --text-muted: #687689;               // 注釈・日時・プレースホルダ（コントラスト比 >= 4.5:1）
+  --text-inverse: #ffffff;             // 濃色ボタン・写真暗グラデ上の文字
+
+  /* === Brand & Accent（既存EXMATCH色を正として継承・洗練） === */
+  --brand-primary: #004c71;            // 旧 $mc / $primary
+  --brand-primary-hover: #003a57;
+  --brand-primary-active: #002e45;
+  --brand-primary-soft: #eaf2f4;       // 選択チップ・アクティブタブ面
+  --brand-accent: #f07884;             // 旧 $pink（いいねアイコン・装飾・ソフト強調）
+  --brand-accent-strong: #d95866;      // 白文字を載せる「いいね」CTA用（視認性強化）
+  --brand-accent-hover: #c54856;
+  --brand-accent-soft: #fdf1f2;        // 淡ピンク背景
+  --brand-accent-text: #b83b4b;        // 淡ピンク上の濃文字
+
+  /* === LCIQ Dedicated === */
+  --lciq-main: #f6ab00;                // 旧 $lciq（ゲージ・ドット・アイコン強調）
+  --lciq-soft: #fff7e0;                // LCIQピル背景
+  --lciq-border: #f3d58a;              // LCIQピル枠（控えめ）
+  --lciq-text: #8f5e00;                // 白/淡黄面上でAAコントラストを満たす濃アンバー
+  --lciq-bar-fill: var(--brand-primary); // 相性バーは誠実なネイビー基調（信号機色禁止）
+  --lciq-bar-track: #e4eaf0;
+
+  /* === Border === */
+  --border-subtle: #edf1f5;            // リスト区切り線・カードの極細線
+  --border-default: #dce3ea;           // 入力枠・チップ枠・セクション区切り
+  --border-strong: #bcc7d3;            // フォーカス・選択強化枠・シートハンドル
+
+  /* === Semantic Status === */
+  --status-success: #2f7d4c;           // 本人確認済み・完了
+  --status-success-soft: #edf7f0;
+  --status-warning: #a16207;           // 審査中・注意
+  --status-warning-soft: #fef9e7;
+  --status-danger: #c43640;            // エラー・未読ドット・削除
+  --status-danger-hover: #a82a33;
+  --status-danger-soft: #fdf0f1;
+
+  /* === Typography === */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", sans-serif;
+  --font-display: var(--font-sans);
+
+  --text-xs: 0.6875rem;   // 11px（ボトムナビラベル・極小注釈）
+  --text-sm: 0.75rem;     // 12px（バッジ・補助メタ情報）
+  --text-md: 0.875rem;    // 14px（本文標準・カードテキスト）
+  --text-base: 1rem;      // 16px（入力欄必須・重要本文・サブ見出し）
+  --text-lg: 1.125rem;    // 18px（ページタイトル・カード主見出し）
+  --text-xl: 1.25rem;     // 20px（画面主見出し・スコア強調）
+  --text-2xl: 1.5rem;     // 24px（数値サマリー・完了見出し）
+
+  /* === Spacing Scale（4pxベース） === */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* === Radius === */
+  --radius-sm: 8px;       // 入力欄・小ボタン・サムネ
+  --radius-md: 12px;      // 標準カード・アラート
+  --radius-lg: 16px;      // 写真カード・大パネル
+  --radius-sheet: 20px;   // ボトムシート上部角丸
+  --radius-pill: 9999px;  // ピル型ボタン・バッジ・タグ
+
+  /* === Elevation / Shadow（最小限・清潔感重視） === */
+  --shadow-none: none;
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.04);
+  --shadow-floating: 0 6px 20px rgba(15, 23, 42, 0.10);
+  --shadow-sheet: 0 -8px 28px rgba(15, 23, 42, 0.14);
+  --shadow-shell: 0 12px 40px rgba(15, 23, 42, 0.08);
+
+  /* === App Shell & Mobile Ergonomics === */
+  --shell-max-w: 430px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --header-h: 52px;
+  --bottom-nav-h: 58px;
+  --footer-h: var(--bottom-nav-h);
+  --tap-min: 44px;
+  --cta-h: 48px;
+  --photo-blur: 14px;
+
+  /* === Z-Index Layers === */
+  --z-sticky: 1020;
+  --z-nav: 1030;
+  --z-drawer-backdrop: 1040;
+  --z-drawer: 1045;
+  --z-sheet-backdrop: 1050;
+  --z-sheet: 1055;
+  --z-modal: 1060;
+
+  /* === Motion === */
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-sheet: 280ms;
+
+  /* === Bootstrap 5.3 連携ブリッジ === */
+  --bs-primary: var(--brand-primary);
+  --bs-primary-rgb: 0, 76, 113;
+  --bs-body-bg: var(--bg-canvas);
+  --bs-body-color: var(--text-primary);
+  --bs-body-font-family: var(--font-sans);
+  --bs-border-color: var(--border-default);
+  --bs-link-color: var(--brand-primary);
+  --bs-link-hover-color: var(--brand-primary-hover);
+  --bs-secondary-color: var(--text-secondary);
+  --bs-danger: var(--status-danger);
+  --bs-danger-rgb: 196, 54, 64;
+  --bs-success: var(--status-success);
+  --bs-success-rgb: 47, 125, 76;
+  --bs-warning: var(--status-warning);
+  --bs-warning-rgb: 161, 98, 7;
+  --bs-card-bg: var(--bg-surface);
+  --bs-card-border-color: var(--border-subtle);
+}
+
+/* 将来展開：TOKYOMOTION（40代以上ハイクラス向け・静謐ラグジュアリー） */
+[data-brand="tokyomotion"] {
+  --bg-backdrop: #0b0d11;
+  --bg-canvas: #12151b;
+  --bg-surface: #1a1e26;
+  --bg-elevated: #222732;
+  --bg-subtle: #252b36;
+  --bg-tint: rgba(201, 169, 110, 0.12);
+  --bg-overlay: rgba(5, 7, 10, 0.68);
+
+  --text-primary: #f4f1ea;
+  --text-secondary: #b9b4a8;
+  --text-muted: #8a857b;
+  --text-inverse: #12151b;
+
+  --brand-primary: #c9a96e;
+  --brand-primary-hover: #d8bc86;
+  --brand-primary-active: #b69457;
+  --brand-primary-soft: rgba(201, 169, 110, 0.14);
+  --brand-accent: #c9a96e;
+  --brand-accent-strong: #c9a96e;
+  --brand-accent-hover: #d8bc86;
+  --brand-accent-soft: rgba(201, 169, 110, 0.14);
+  --brand-accent-text: #e3c894;
+
+  --lciq-main: #e2b95c;
+  --lciq-soft: rgba(226, 185, 92, 0.14);
+  --lciq-border: rgba(226, 185, 92, 0.32);
+  --lciq-text: #f0cf82;
+  --lciq-bar-track: #2b313e;
+
+  --border-subtle: #262b36;
+  --border-default: #323846;
+  --border-strong: #4a5264;
+
+  --status-success: #52b77b;
+  --status-success-soft: rgba(82, 183, 123, 0.14);
+  --status-warning: #e0a83a;
+  --status-warning-soft: rgba(224, 168, 58, 0.14);
+  --status-danger: #e4666e;
+  --status-danger-hover: #ef7d84;
+  --status-danger-soft: rgba(228, 102, 110, 0.14);
+
+  --font-display: "Hiragino Mincho ProN", "Shippori Mincho", "YuMincho", serif;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+
+  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --shadow-floating: 0 10px 28px rgba(0, 0, 0, 0.36);
+  --shadow-sheet: 0 -10px 32px rgba(0, 0, 0, 0.45);
+  --shadow-shell: 0 16px 48px rgba(0, 0, 0, 0.45);
+
+  --bs-primary-rgb: 201, 169, 110;
+  --bs-danger-rgb: 228, 102, 110;
+}
+
+/* 将来展開：女性版（柔らかな安心感・ウォームニュートラル） */
+[data-brand="womens"] {
+  --bg-backdrop: #eeeae8;
+  --bg-canvas: #faf8f7;
+  --bg-subtle: #f4f0ee;
+  --bg-tint: #f8eff1;
+
+  --brand-primary: #9c4a5b;
+  --brand-primary-hover: #833c4b;
+  --brand-primary-active: #6e313e;
+  --brand-primary-soft: #f9edf0;
+  --brand-accent: #d97282;
+  --brand-accent-strong: #c25668;
+  --brand-accent-hover: #aa4657;
+  --brand-accent-soft: #fdf0f3;
+  --brand-accent-text: #8f3545;
+
+  --border-subtle: #f1e9eb;
+  --border-default: #e4d8db;
+  --border-strong: #c9b5ba;
+
+  --bs-primary-rgb: 156, 74, 91;
+}

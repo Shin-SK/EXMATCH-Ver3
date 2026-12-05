@@ -1,32 +1,21 @@
-@use "../global/global" as *;
-.footer{
-	position: fixed;
-	bottom: 0;
-	left: 0;
-	width: 100%;
-	border-top: 1px lightgray solid;
-	background-color: white;
-	z-index: 99999;
-	&__wrap{
-		@include flex();
-		justify-content: space-between;
-		padding-top: 16px;
-		padding-bottom: 16px;
-		.chat{
-			position: relative;
-			.badge{
-				position: absolute;
-				top: -6px;
-				left: -10px;
-				width: 16px;
-				height: 16px;
-				background-color: red;
-				color: white;
-				border-radius: 50%;
-				@include fs(8);
-				@include flex();
-				font-weight: bold;
-			}
-		}
-	}
+/* src/styles/parts/_footer.scss
+ * Bottom navigation shell (UI_GUIDE §5.3)
+ */
+
+.app-footer-fixed {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: var(--shell-max-w);
+  z-index: var(--z-nav);
+  min-height: calc(var(--bottom-nav-h) + var(--safe-bottom));
+  padding-bottom: var(--safe-bottom);
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: stretch;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }

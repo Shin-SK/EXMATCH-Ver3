@@ -44,12 +44,12 @@ def _validate_image(f):
         )
     return None
 from .models import (UserProfile, ProfilePhoto, Match, Message, Block, Footprint, VerificationSubmission, ProfileField, ProfileFieldValue, Report, set_current_user,
-                     MatchingRuleSet, VerificationDocument,
+                     VerificationDocument,
 )
-from .api_serializers import (ProfileSerializer, PublicProfileSerializer, ProfileUpdateSerializer, ProfilePhotoSerializer, MatchSerializer, MessageSerializer, LikeReceivedSerializer, LikeSentSerializer, FootprintSerializer, UserBriefSerializer, ReportSerializer, VerificationSubmissionSerializer, ProfileFieldSerializer,
+from .api_serializers import (ProfileSerializer, MeSerializer, PublicProfileSerializer, ProfileUpdateSerializer, ProfilePhotoSerializer, MatchSerializer, MessageSerializer, LikeReceivedSerializer, LikeSentSerializer, FootprintSerializer, UserBriefSerializer, ReportSerializer, VerificationSubmissionSerializer, ProfileFieldSerializer,
 )
 from .verification_images import normalize_verification_image
-from .compat import score_candidate
+from .compat import compat_percent, compat_summary, load_global_rules, score_candidate
 from .utils import can_view_plus_profile, contains_ng, conversation_is_blocked, lock_members, message_send_denial, register_like, toggle_member_block
 
 User = get_user_model()
@@ -91,6 +91,7 @@ class ProfilesAPI(_Base):
         # ─────────────────────────────────────────────────────────────
         qs = (visible_profiles(request.user)
               .select_related("user")
+              .prefetch_related("user__profile_photos")
               .exclude(user=request.user)
               .annotate(
                   _verification_count=Count(
@@ -141,13 +142,12 @@ class ProfilesAPI(_Base):
             )
 
         if (request.GET.get("verified") or "").lower() in ("1", "true", "yes"):
-            qs = qs.filter(
-                Q(id_doc_verified=True) |
-                Q(
-                    user__verifications__doc_type=VerificationSubmission.DocType.IDENTIFY,
-                    user__verifications__status=VerificationSubmission.Status.APPROVED
-                )
-            )
+            # 正本（UserProfile.is_verified と同一判定）: identify 書類が承認済み
+            qs = qs.filter(Exists(VerificationSubmission.objects.filter(
+                user_id=OuterRef("user_id"),
+                doc_type=VerificationSubmission.DocType.IDENTIFY,
+                status=VerificationSubmission.Status.APPROVED,
+            )))
 
         plan = request.GET.get("plan")
         if plan in ("free", "standard"):
@@ -240,7 +240,7 @@ class MeAPI(_Base):
     """GET/PATCH /api/me/"""
     def get(self, request):
         prof = request.user.userprofile
-        return Response(ProfileSerializer(prof, context={"request": request}).data)
+        return Response(MeSerializer(prof, context={"request": request}).data)
 
     def patch(self, request):
         prof = request.user.userprofile
@@ -248,7 +248,7 @@ class MeAPI(_Base):
         ser.is_valid(raise_exception=True)
         ser.save()
         # 反映確認用にフルを返す
-        return Response(ProfileSerializer(prof, context={"request": request}).data)
+        return Response(MeSerializer(prof, context={"request": request}).data)
 
 
 # ↓ どこでもOK：クラスを2つ追加
@@ -283,6 +283,10 @@ class MatchesAPI(_Base):
               .select_related(
                   "from_user", "from_user__userprofile",
                   "to_user", "to_user__userprofile",
+              )
+              .prefetch_related(
+                  "from_user__profile_photos", "to_user__profile_photos",
+                  "from_user__verifications", "to_user__verifications",
               )
               .filter(status="matched").filter(~Exists(earlier_reverse))
               .filter(Q(from_user=me, to_user_id__in=visible_profiles(me).values("user_id")) |
@@ -399,6 +403,7 @@ class LikesReceivedAPI(_Base):
         me = request.user
         qs = (Match.objects
               .select_related("from_user", "from_user__userprofile")
+              .prefetch_related("from_user__profile_photos", "from_user__verifications")
               .filter(to_user=me, status="like", from_user_id__in=visible_profiles(me).values("user_id"))
               .order_by("-created_at"))
         paginator = PageNumberPagination()
@@ -413,6 +418,7 @@ class FootprintsAPI(_Base):
         me = request.user
         qs = (Footprint.objects
               .select_related("from_user", "from_user__userprofile")
+              .prefetch_related("from_user__profile_photos")
               .filter(to_user=me, from_user_id__in=visible_profiles(me).values("user_id"))
               .order_by("-created_at"))
         paginator = PageNumberPagination()
@@ -426,10 +432,16 @@ class ProfileDetailAPI(_Base):
     """GET /api/profiles/<user_id>/"""
     def get(self, request, user_id):
         profile = get_object_or_404(
-            visible_profiles(request.user).select_related("user"), user_id=user_id,
+            visible_profiles(request.user).select_related("user")
+            .prefetch_related("user__profile_photos"),
+            user_id=user_id,
         )
+        viewer = request.user.userprofile
         data = PublicProfileSerializer(profile, context={"request": request}).data
-        if can_view_plus_profile(request.user.userprofile, profile):
+        # 相性（RecommendationsAPI と同じ score_candidate を再利用）。本人閲覧時は null / []
+        rules = load_global_rules() if profile.user_id != request.user.id else []
+        data.update(compat_summary(viewer, profile, rules))
+        if can_view_plus_profile(viewer, profile):
             values = ProfileFieldValue.objects.filter(
                 user_profile=profile, field__category="plus",
             ).exclude(value="").order_by("field_id").values("field__field_label", "value")
@@ -468,6 +480,7 @@ class ChatThreadsAPI(_Base):
                 .filter(id__in=last_ids)
                 .select_related('sender', 'receiver',
                                 'sender__userprofile', 'receiver__userprofile')
+                .prefetch_related('sender__profile_photos', 'receiver__profile_photos')
             )
         }
 
@@ -493,6 +506,7 @@ class BlocksAPI(_Base):
         me = request.user
         qs = (Block.objects
               .select_related("blocked", "blocked__userprofile")
+              .prefetch_related("blocked__profile_photos")
               .filter(blocker=me)
               .order_by("-created_at"))
 
@@ -734,7 +748,7 @@ class MeAvatarAPI(_Base):
         ProfilePhoto.sync_main_to_profile(me)
         prof = me.userprofile
         prof.refresh_from_db()
-        return Response(ProfileSerializer(prof, context={"request": request}).data, status=201)
+        return Response(MeSerializer(prof, context={"request": request}).data, status=201)
 
     @transaction.atomic
     def delete(self, request):
@@ -839,7 +853,7 @@ class MeLciqImageAPI(_Base):
         prof = request.user.userprofile
         prof.lciq_image = f
         prof.save(update_fields=["lciq_image"])
-        return Response(ProfileSerializer(prof, context={"request": request}).data, status=201)
+        return Response(MeSerializer(prof, context={"request": request}).data, status=201)
 
     def delete(self, request):
         prof = request.user.userprofile
@@ -856,6 +870,7 @@ class LikesSentAPI(_Base):
         me = request.user
         qs = (Match.objects
               .select_related("to_user", "to_user__userprofile")
+              .prefetch_related("to_user__profile_photos", "to_user__verifications")
               .filter(from_user=me, status="like", to_user_id__in=visible_profiles(me).values("user_id"))
               .order_by("-created_at"))
         tid = request.query_params.get("to_user_id")
@@ -960,21 +975,14 @@ class RecommendationsAPI(_Base):
         viewer = request.user.userprofile
 
         # グローバルルールセット取得（無ければ自動作成）
-        ruleset, _ = MatchingRuleSet.objects.get_or_create(
-            name="default", defaults={"is_active": True}
-        )
-        rules = list(
-            ruleset.rules
-            .filter(enabled=True)
-            .exclude(desired_value="")
-            .select_related("field")
-        )
+        rules = load_global_rules(create=True)
 
         # ベースQS（ProfilesAPIと同じブロック除外）
         blk_to = Block.objects.filter(blocker=request.user).values_list("blocked_id", flat=True)
         blk_from = Block.objects.filter(blocked=request.user).values_list("blocker_id", flat=True)
         qs = (UserProfile.objects
               .select_related("user")
+              .prefetch_related("user__profile_photos")
               .exclude(user=request.user)
               .exclude(user_id__in=blk_to)
               .exclude(user_id__in=blk_from)
@@ -1026,6 +1034,7 @@ class RecommendationsAPI(_Base):
         for score, reasons, candidate in results:
             profile_data = dict(PublicProfileSerializer(candidate, context={"request": request}).data)
             profile_data["compat_score"] = score
+            profile_data["compat_percent"] = compat_percent(score, rules)
             profile_data["compat_reasons"] = reasons
             items.append(profile_data)
 

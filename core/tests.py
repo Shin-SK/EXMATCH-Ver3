@@ -1,3 +1,5 @@
+import shutil
+import tempfile
 from io import BytesIO, StringIO
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -11,6 +13,8 @@ from django.test import TestCase, override_settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -22,6 +26,31 @@ from core.models import (
 from core.compat import score_candidate
 
 User = get_user_model()
+
+
+class LocalMediaTestCase(TestCase):
+    """
+    default ストレージをクラス単位の一時ディレクトリ（FileSystemStorage）へ差し替える。
+    本番/開発の MediaCloudinaryStorage（api.cloudinary.com）へ一切通信しない自己完結テスト用。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        media_root = tempfile.mkdtemp(prefix="exmatch-test-media-")
+        cls.addClassCleanup(shutil.rmtree, media_root, True)
+        storage_override = override_settings(
+            MEDIA_ROOT=media_root,
+            STORAGES={
+                "default": {
+                    "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    "OPTIONS": {"location": media_root, "base_url": "/media/"},
+                },
+                "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+            },
+        )
+        storage_override.enable()
+        cls.addClassCleanup(storage_override.disable)
+        super().setUpClass()
 
 
 def _make_ruleset():
@@ -142,7 +171,7 @@ class GlobalRulesCompatTestCase(TestCase):
             self.assertEqual(response.status_code, 410, f"{method} should return 410")
 
 
-class SecurityTestCase(TestCase):
+class SecurityTestCase(LocalMediaTestCase):
     """セキュリティ修正の回帰テスト"""
 
     def setUp(self):
@@ -259,7 +288,7 @@ class SecurityTestCase(TestCase):
         self.assertNotIn(other.id, user_ids)
 
 
-class ProfilePhotoTestCase(TestCase):
+class ProfilePhotoTestCase(LocalMediaTestCase):
     """ProfilePhoto 複数画像 API のテスト"""
 
     def setUp(self):
@@ -353,6 +382,16 @@ class ProfilePhotoTestCase(TestCase):
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(ProfilePhoto.objects.filter(user=self.user).count(), 1)
 
+    # --- 一時ローカルストレージに保存され、外部（Cloudinary）へ出ない ---
+    def test_uploads_use_local_test_storage(self):
+        from django.core.files.storage import FileSystemStorage, default_storage
+        resp = self.client.post("/api/me/photos/", {"image": self._make_image()}, format="multipart")
+        self.assertEqual(resp.status_code, 201)
+        photo = ProfilePhoto.objects.get(user=self.user)
+        self.assertIsInstance(photo.image.storage, FileSystemStorage)
+        self.assertTrue(default_storage.exists(photo.image.name))
+        self.assertIn("/media/profiles/", resp.data["image_url"])
+
     def test_avatar_api_compat_delete(self):
         ProfilePhoto.objects.create(user=self.user, image="profiles/a.jpg", order=0)
         resp = self.client.delete("/api/me/avatar/")
@@ -386,7 +425,7 @@ class ProfilePhotoTestCase(TestCase):
         self.assertEqual(resp.status_code, 404)
 
 
-class VerificationDocumentTestCase(TestCase):
+class VerificationDocumentTestCase(LocalMediaTestCase):
     def setUp(self):
         self.user = User.objects.create_user(username="document-owner")
         self.api = APIClient()
@@ -753,3 +792,246 @@ class LegacyModerationTestCase(TestCase):
         self.assertEqual(self.client.post(url, {"user_id": self.member.pk, "reason": "abuse"}).status_code, 400)
         self.assertEqual(self.client.post(url, {"user_id": self.target.pk, "reason": "unknown"}).status_code, 400)
         self.assertFalse(Report.objects.exists())
+
+
+# ====================================================================== #
+# Phase A: 本人確認状態の正規化 / 相性・段階解放メタデータ / N+1 回帰テスト
+# ====================================================================== #
+def _approve_identity(user, status=VerificationSubmission.Status.APPROVED, doc_type="identify"):
+    submission, _ = VerificationSubmission.objects.update_or_create(
+        user=user, doc_type=doc_type, defaults={"status": status},
+    )
+    return submission
+
+
+class VerificationStatusAPITestCase(LocalMediaTestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(username="status-member")
+        self.api = APIClient()
+        self.api.force_authenticate(user=self.user)
+
+    def me(self):
+        response = self.api.get("/api/me/")
+        self.assertEqual(response.status_code, 200)
+        return response.data
+
+    def test_me_reports_identify_status_lifecycle(self):
+        data = self.me()
+        self.assertIs(data["is_verified"], False)
+        self.assertEqual(data["identify_status"], "none")
+        self.assertIs(data["id_doc_verified"], False)
+
+        for state, verified in (("pending", False), ("rejected", False), ("approved", True)):
+            _approve_identity(self.user, status=state)
+            data = self.me()
+            self.assertEqual(data["identify_status"], state)
+            self.assertIs(data["is_verified"], verified)
+            # 後方互換フィールドは正本と常に一致する
+            self.assertIs(data["id_doc_verified"], verified)
+            self.assertEqual(data["is_verified"], self.user.userprofile.is_verified)
+
+    def test_other_documents_and_legacy_flag_do_not_mark_identity_verified(self):
+        _approve_identity(self.user, doc_type="income")
+        UserProfile.objects.filter(user=self.user).update(id_doc_verified=True)
+        data = self.me()
+        self.assertIs(data["is_verified"], False)
+        self.assertEqual(data["identify_status"], "none")
+        self.assertIs(data["id_doc_verified"], False)
+        self.assertEqual(data["verification_count"], 1)
+
+    def test_me_patch_returns_verification_fields(self):
+        _approve_identity(self.user)
+        response = self.api.patch("/api/me/", {"nickname": "更新後"}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["nickname"], "更新後")
+        self.assertIs(response.data["is_verified"], True)
+        self.assertEqual(response.data["identify_status"], "approved")
+
+    def test_partner_payloads_do_not_expose_review_state(self):
+        partner = User.objects.create_user(username="status-partner")
+        _approve_identity(partner, status="rejected")
+        Match.objects.create(from_user=self.user, to_user=partner, status="matched")
+        response = self.api.get("/api/matches/")
+        self.assertEqual(response.status_code, 200)
+        payload = response.data["results"][0]["partner"]
+        self.assertNotIn("identify_status", payload)
+        self.assertNotIn("is_verified", payload)
+        self.assertIs(payload["id_doc_verified"], False)
+
+    def test_verified_filter_uses_identify_approval_only(self):
+        legacy = User.objects.create_user(username="legacy-flag-only")
+        approved = User.objects.create_user(username="identify-approved")
+        UserProfile.objects.filter(user=legacy).update(id_doc_verified=True)
+        _approve_identity(approved)
+        response = self.api.get("/api/profiles/", {"verified": "1"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([row["id"] for row in response.data["results"]], [approved.pk])
+
+
+class ProfileDetailCompatTestCase(LocalMediaTestCase):
+    def setUp(self):
+        self.viewer = User.objects.create_user(username="compat-viewer")
+        self.target = User.objects.create_user(username="compat-target")
+        self.api = APIClient()
+        self.api.force_authenticate(user=self.viewer)
+        self.url = f"/api/profiles/{self.target.pk}/"
+
+    def add_rule(self, key, label, weight, mode="bonus", desired="yes", target_value=None):
+        field = ProfileField.objects.create(field_key=key, field_label=label, field_type="text")
+        MatchingRule.objects.create(
+            ruleset=_make_ruleset(), field=field, mode=mode, weight=weight,
+            desired_value=desired, match_type="eq",
+        )
+        if target_value is not None:
+            ProfileFieldValue.objects.create(
+                user_profile=self.target.userprofile, field=field, value=target_value,
+            )
+
+    def test_compat_score_is_percentage_with_reason_labels(self):
+        self.add_rule("sauna", "サウナ", 30, target_value="yes")
+        self.add_rule("camp", "キャンプ", 10, target_value="no")
+        self.add_rule("cafe", "カフェ", 20, target_value="yes")
+        data = self.api.get(self.url).data
+        self.assertEqual(data["compat_score"], 83)  # (30 + 20) / 60
+        self.assertEqual(data["compat_reasons"], ["サウナ", "カフェ"])
+
+    def test_compat_reasons_are_capped_at_three(self):
+        for n in range(5):
+            self.add_rule(f"fixture-{n}", f"項目{n}", 10 + n, target_value="yes")
+        data = self.api.get(self.url).data
+        self.assertEqual(data["compat_score"], 100)
+        self.assertEqual(data["compat_reasons"], ["項目4", "項目3", "項目2"])
+
+    def test_compat_is_null_without_rules_and_does_not_write_on_get(self):
+        data = self.api.get(self.url).data
+        self.assertIsNone(data["compat_score"])
+        self.assertEqual(data["compat_reasons"], [])
+        self.assertFalse(MatchingRuleSet.objects.exists())
+
+    def test_compat_is_null_when_must_rule_fails(self):
+        self.add_rule("must-fixture", "必須", 10, mode="must", target_value="no")
+        self.add_rule("bonus-fixture", "加点", 10, target_value="yes")
+        data = self.api.get(self.url).data
+        self.assertIsNone(data["compat_score"])
+        self.assertEqual(data["compat_reasons"], [])
+
+    def test_viewer_photo_blurred_follows_viewer_identity(self):
+        ProfilePhoto.objects.create(user=self.target, image="profiles/compat.jpg", order=0)
+        data = self.api.get(self.url).data
+        self.assertIs(data["viewer_photo_blurred"], True)
+        # 既存キーは維持される
+        for key in ("id", "nickname", "photos", "profile_image_url", "lciq_score",
+                    "verification_badge", "verification_count", "has_option"):
+            self.assertIn(key, data)
+        self.assertEqual(len(data["photos"]), 1)
+
+        _approve_identity(self.viewer)
+        self.assertIs(self.api.get(self.url).data["viewer_photo_blurred"], False)
+
+    def test_own_profile_is_never_blurred_and_has_no_compat(self):
+        self.add_rule("self-fixture", "自分", 10, target_value="yes")
+        data = self.api.get(f"/api/profiles/{self.viewer.pk}/").data
+        self.assertIs(data["viewer_photo_blurred"], False)
+        self.assertIsNone(data["compat_score"])
+        self.assertEqual(data["compat_reasons"], [])
+
+    def test_list_carries_viewer_photo_blurred(self):
+        rows = self.api.get("/api/profiles/").data["results"]
+        self.assertEqual([row["viewer_photo_blurred"] for row in rows], [True])
+        _approve_identity(self.viewer)
+        rows = self.api.get("/api/profiles/").data["results"]
+        self.assertEqual([row["viewer_photo_blurred"] for row in rows], [False])
+
+    def test_recommendations_includes_compat_percent_alongside_raw_score(self):
+        # 合計ウェイト 150 (>100) でも compat_percent は 0-100 に正規化され、compat_score は生点数を維持
+        self.add_rule("rec-a", "アウトドア", 90, target_value="yes")
+        self.add_rule("rec-b", "旅行", 60, target_value="no")
+        items = self.api.get("/api/recommendations/").data["items"]
+        target_row = next(row for row in items if row["id"] == self.target.pk)
+        self.assertEqual(target_row["compat_score"], 90)
+        self.assertEqual(target_row["compat_percent"], 60)
+
+    def test_inactive_ruleset_disables_compat_scoring(self):
+        self.add_rule("inactive-a", "音楽", 40, target_value="yes")
+        MatchingRuleSet.objects.filter(name="default").update(is_active=False)
+
+        detail = self.api.get(self.url).data
+        self.assertIsNone(detail["compat_score"])
+        self.assertEqual(detail["compat_reasons"], [])
+
+        items = self.api.get("/api/recommendations/").data["items"]
+        target_row = next(row for row in items if row["id"] == self.target.pk)
+        self.assertEqual(target_row["compat_score"], 0)
+        self.assertIsNone(target_row["compat_percent"])
+        self.assertEqual(target_row["compat_reasons"], [])
+
+
+class ProfileListQueryCountTestCase(LocalMediaTestCase):
+    """一覧系APIのクエリ数が件数に比例しない（N+1 が無い）ことを保証する。"""
+
+    def setUp(self):
+        self.viewer = User.objects.create_user(username="query-viewer")
+        self.api = APIClient()
+        self.api.force_authenticate(user=self.viewer)
+        self.seq = 0
+
+    def add_members(self, count, matched=False, chatted=False, blocked=False):
+        for _ in range(count):
+            self.seq += 1
+            member = User.objects.create_user(username=f"query-member-{self.seq}")
+            for order in range(2):
+                ProfilePhoto.objects.create(
+                    user=member, image=f"profiles/q{self.seq}-{order}.jpg", order=order,
+                )
+            _approve_identity(member)
+            if matched:
+                Match.objects.create(from_user=self.viewer, to_user=member, status="matched")
+            if chatted:
+                Message.objects.create(sender=member, receiver=self.viewer, text=f"hi {self.seq}")
+            if blocked:
+                Block.objects.create(blocker=self.viewer, blocked=member)
+
+    def count_queries(self, url):
+        self.api.get(url)  # warm-up（ContentType 等のキャッシュを除外）
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.api.get(url)
+        self.assertEqual(response.status_code, 200)
+        return len(ctx.captured_queries), response
+
+    def test_profiles_list_query_count_is_constant(self):
+        self.add_members(2)
+        small, _ = self.count_queries("/api/profiles/")
+        self.add_members(8)
+        large, response = self.count_queries("/api/profiles/")
+        self.assertEqual(len(response.data["results"]), 10)
+        self.assertTrue(all(len(row["photos"]) == 2 for row in response.data["results"]))
+        self.assertTrue(all(row["profile_image_url"].endswith("-0.jpg") for row in response.data["results"]))
+        self.assertEqual(small, large)
+        self.assertLessEqual(large, 8)
+
+    def test_matches_list_query_count_is_constant(self):
+        self.add_members(2, matched=True)
+        small, _ = self.count_queries("/api/matches/")
+        self.add_members(6, matched=True)
+        large, response = self.count_queries("/api/matches/")
+        self.assertEqual(response.data["count"], 8)
+        self.assertTrue(all(row["partner"]["id_doc_verified"] for row in response.data["results"]))
+        self.assertEqual(small, large)
+
+    def test_chat_threads_query_count_is_constant(self):
+        self.add_members(2, chatted=True)
+        small, _ = self.count_queries("/api/chats/")
+        self.add_members(6, chatted=True)
+        large, response = self.count_queries("/api/chats/")
+        self.assertEqual(response.data["count"], 8)
+        self.assertTrue(all(row["partner"]["profile_image_url"].endswith("-0.jpg") for row in response.data["results"]))
+        self.assertEqual(small, large)
+
+    def test_blocks_list_query_count_is_constant(self):
+        self.add_members(2, blocked=True)
+        small, _ = self.count_queries("/api/blocks/")
+        self.add_members(6, blocked=True)
+        large, response = self.count_queries("/api/blocks/")
+        self.assertEqual(response.data["count"], 8)
+        self.assertTrue(all(row["user"]["profile_image_url"].endswith("-0.jpg") for row in response.data["results"]))
+        self.assertEqual(small, large)

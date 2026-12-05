@@ -128,23 +128,10 @@ def notify_id_doc_events(sender, instance, **kwargs):
 			},
 		)
 
-	# 認証完了
-	if instance.tracker.has_changed("id_doc_verified") and instance.id_doc_verified:
-		Notification.objects.create(
-			user=instance.user,
-			target=instance,
-			verb="id_doc_verified",
-			text="本人確認が完了しました",
-		)
-		send_notification_email(
-			user=instance.user,
-			template="id_doc_verified",
-			context={
-				"user":    instance.user,
-				"profile": instance,
-				"now":     timezone.now(),
-			},
-		)
+	# 注: 本人確認「完了」の通知は旧カラム id_doc_verified ではなく、
+	# 正本である VerificationSubmission(identify) の承認時に
+	# notify_verification_events（verb="verification_approved"）から送る。
+	# 旧フラグ起点の通知は is_verified と食い違う誤通知になり得るため廃止。
 
 
 @receiver(post_save, sender=VerificationSubmission)
