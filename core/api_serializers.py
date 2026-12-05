@@ -1,8 +1,20 @@
 # core/api_serializers.py
 from datetime import date
+from allauth.account.models import EmailAddress
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password as django_validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
-from .models import (UserProfile, ProfilePhoto, Match, Message, Footprint, Report, ProfileField, VerificationSubmission,
+from .models import (
+    GENDER_CHOICES, SEXUAL_OBJECT_CHOICES,
+    UserProfile, ProfilePhoto, Match, Message, Footprint, Report, ProfileField, VerificationSubmission,
+)
+from .unlock import (
+    IDENTIFY_STATUS_NONE,
+    build_unlock_state,
+    identify_status_for,
+    is_photo_blurred_for_viewer,
+    viewer_is_verified,
 )
 from .utils import geocode_address
 
@@ -33,9 +45,6 @@ class UserMiniSerializer(serializers.ModelSerializer):
         fields = ("id", "username")
 
 
-IDENTIFY_STATUS_NONE = "none"
-
-
 def _prefetched(instance, name):
     """prefetch_related 済みなら一覧（list）を、未取得なら None を返す。"""
     return getattr(instance, "_prefetched_objects_cache", {}).get(name)
@@ -61,39 +70,6 @@ def _main_photo_url(user, legacy_image, abs_url):
     if legacy_image and getattr(legacy_image, "name", ""):
         return abs_url(legacy_image.url)
     return None
-
-
-def identify_status_for(user):
-    """
-    最新の身分証明書（identify）提出の審査状態を返す: "none" | "pending" | "approved" | "rejected"。
-    `verifications` が prefetch 済みならクエリを発行しない。
-    """
-    identify = VerificationSubmission.DocType.IDENTIFY
-    rows = _prefetched(user, "verifications")
-    if rows is not None:
-        rows = sorted((v for v in rows if v.doc_type == identify),
-                      key=lambda v: v.submitted_at, reverse=True)
-        status = rows[0].status if rows else None
-    else:
-        status = (user.verifications.filter(doc_type=identify)
-                  .order_by("-submitted_at").values_list("status", flat=True).first())
-    return status or IDENTIFY_STATUS_NONE
-
-
-def viewer_is_verified(request):
-    """
-    閲覧者の本人確認状態（UserProfile.is_verified と同一判定）をリクエスト単位でキャッシュして返す。
-    一覧シリアライズ時に閲覧者分のクエリが行数ぶん発行されないようにする。
-    """
-    user = getattr(request, "user", None)
-    if not user or not user.is_authenticated:
-        return False
-    cached = getattr(request, "_exm_viewer_is_verified", None)
-    if cached is None:
-        profile = getattr(user, "userprofile", None)
-        cached = bool(profile and profile.is_verified)
-        request._exm_viewer_is_verified = cached
-    return cached
 
 
 class ProfileSerializer(serializers.ModelSerializer):
@@ -205,22 +181,64 @@ class ProfileSerializer(serializers.ModelSerializer):
 
 class MeSerializer(ProfileSerializer):
     """
-    本人専用（/api/me/ 系）。他会員向けの ProfileSerializer には審査状態を載せない。
+    本人専用（/api/me/ 系）。他会員向けの ProfileSerializer には審査状態・unlock を載せない。
     - is_verified    : 身分証明書（identify）が承認済みか（core の権限判定と同一の正本）
     - identify_status: "none" | "pending" | "approved" | "rejected"
     - id_doc_verified: is_verified と同値の後方互換エイリアス（非推奨）
+    - unlock         : core/unlock.py の単一の真実（stage / capabilities / next_step 等）
     """
     is_verified     = serializers.SerializerMethodField()
     identify_status = serializers.SerializerMethodField()
+    unlock          = serializers.SerializerMethodField()
 
     class Meta(ProfileSerializer.Meta):
-        fields = ProfileSerializer.Meta.fields + ("is_verified", "identify_status")
+        fields = ProfileSerializer.Meta.fields + ("is_verified", "identify_status", "unlock")
 
     def get_is_verified(self, obj):
         return self._identify_status(obj) == VerificationSubmission.Status.APPROVED
 
     def get_identify_status(self, obj):
         return self._identify_status(obj)
+
+    def get_unlock(self, obj):
+        return build_unlock_state(
+            obj.user, profile=obj, identify_status=self._identify_status(obj),
+        )
+
+
+class LightRegisterSerializer(serializers.Serializer):
+    """POST /api/auth/light-register/ 用の最小5項目バリデータ"""
+    nickname = serializers.CharField(
+        required=True,
+        allow_blank=False,
+        trim_whitespace=True,
+        min_length=1,
+        max_length=30,
+    )
+    email = serializers.EmailField(required=True)
+    password = serializers.CharField(required=True, write_only=True, trim_whitespace=False)
+    gender = serializers.ChoiceField(required=True, choices=GENDER_CHOICES)
+    sexual_object_pref = serializers.ChoiceField(required=True, choices=SEXUAL_OBJECT_CHOICES)
+
+    def validate_email(self, value):
+        normalized = value.strip().lower()
+        if (
+            User._base_manager.filter(email__iexact=normalized).exists()
+            or EmailAddress.objects.filter(email__iexact=normalized).exists()
+        ):
+            raise serializers.ValidationError("このメールアドレスは既に登録されています。")
+        return normalized
+
+    def validate(self, attrs):
+        candidate = User(
+            email=attrs.get("email", ""),
+            first_name=attrs.get("nickname", ""),
+        )
+        try:
+            django_validate_password(attrs["password"], user=candidate)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"password": list(exc.messages)})
+        return attrs
 
 
 class PublicProfileSerializer(ProfileSerializer):
@@ -237,11 +255,7 @@ class PublicProfileSerializer(ProfileSerializer):
         )
 
     def get_viewer_photo_blurred(self, obj):
-        request = self.context.get("request")
-        user = getattr(request, "user", None)
-        if user is not None and user.is_authenticated and obj.user_id == user.id:
-            return False
-        return not viewer_is_verified(request)
+        return is_photo_blurred_for_viewer(self.context.get("request"), obj.user_id)
 
 
 class ProfileUpdateSerializer(serializers.ModelSerializer):

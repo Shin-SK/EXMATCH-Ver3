@@ -188,6 +188,9 @@ export const register = ({ username, email, password1, password2 }) =>
   api.post('auth/registration/', { username, email, password1, password2 })
      .then(r => r.data)
 
+export const lightRegister = (payload) =>
+  api.post('auth/light-register/', payload).then(r => r.data)
+
 
 export const fetchRecommendations = () =>
   api.get('recommendations/').then(r => r.data?.items ?? [])

@@ -47,58 +47,96 @@ const unlock = useUnlockState(
 )
 
 const isPending = computed(() => unlock.value.identifyStatus === IDENTIFY_STATUS.PENDING)
+const isRejected = computed(() => unlock.value.identifyStatus === IDENTIFY_STATUS.REJECTED)
+const missingLabels = computed(() => unlock.value.missingBasicFieldLabels || [])
 
 const featureCopy = computed(() => {
   if (isPending.value) {
     return {
       title: '本人確認を審査中です',
-      description: '承認が完了すると、鮮明な写真・トーク・プラスプロフィールが自動で解放されます。',
+      description:
+        props.feature === 'message'
+          ? '確認が完了すると、マッチしたお相手とすぐにメッセージを送れるようになります。'
+          : '確認が完了すると、鮮明な写真・メッセージ・プラスプロフィールが自動で解放されます。',
     }
   }
-  if (!unlock.value.isProfileComplete) {
+
+  if (isRejected.value) {
     return {
-      title: 'プロフィール登録で出会いが広がります',
-      description: '基本プロフィールと本人確認を完了すると、鮮明な写真の閲覧やトーク機能が解放されます。',
+      title: '本人確認書類の再提出をお願いします',
+      description:
+        props.feature === 'message'
+          ? '鮮明な書類画像を再提出いただき承認されると、お相手とメッセージを送れるようになります。'
+          : '鮮明な書類画像を再提出いただき承認されると、鮮明な写真とトーク機能が解放されます。',
     }
   }
+
+  if (!unlock.value.basicProfileComplete) {
+    if (props.feature === 'message') {
+      return {
+        title: 'メッセージを送るにはあと2ステップ',
+        description:
+          '基本プロフィール入力と本人確認を完了すると、安心・安全にお相手とのメッセージ交換が解放されます。',
+      }
+    }
+    if (props.feature === 'plus') {
+      return {
+        title: 'プラスプロフィールを見るにはあと2ステップ',
+        description:
+          '基本プロフィール入力と本人確認を完了すると、結婚観や価値観などのプラスプロフィールを閲覧できます。',
+      }
+    }
+    return {
+      title: 'プロフィールと本人確認で体験が広がります',
+      description:
+        'まずは自由にお相手を探せます。基本プロフィールと本人確認を完了すると、鮮明な写真の閲覧やトーク機能が解放されます。',
+    }
+  }
+
   switch (props.feature) {
     case 'message':
       return {
-        title: '本人確認を完了してトークを始めましょう',
-        description: '安心・安全なやり取りのため、本人確認が承認されるとマッチしたお相手とメッセージを送れるようになります。',
+        title: '本人確認を完了してメッセージを始めましょう',
+        description:
+          '安心・安全なやり取りのため、公的書類による本人確認が承認されると、お相手へメッセージを送れるようになります。',
       }
     case 'plus':
       return {
         title: '本人確認でプラスプロフィールを解放',
-        description: '価値観や結婚観など、より詳しいプラスプロフィールを閲覧できるようになります。',
+        description:
+          '価値観や結婚観など、より詳しいプラスプロフィールを閲覧できるようになります。',
       }
     case 'general':
       return {
         title: '本人確認で全機能を解放しましょう',
-        description: '本人確認を完了すると、鮮明な写真・トーク・プラスプロフィールがすべて解放されます。',
+        description:
+          '本人確認を完了すると、鮮明な写真・トーク・プラスプロフィールがすべて解放されます。',
       }
     case 'photo':
     default:
       return {
         title: '本人確認を完了すると鮮明な写真が見られます',
-        description: 'お相手のプロフィール写真がくっきり表示され、マッチ後のメッセージ送信も解放されます。',
+        description:
+          'お相手のプロフィール写真がくっきり表示され、マッチ後のメッセージ送信も解放されます。',
       }
   }
 })
 
 const resolvedTitle = computed(() => props.title || featureCopy.value.title)
-const resolvedDescription = computed(() => props.description || featureCopy.value.description)
+const resolvedDescription = computed(
+  () => props.description || featureCopy.value.description || unlock.value.nextStep?.description || '',
+)
 const resolvedCtaLabel = computed(
   () => props.ctaLabel || unlock.value.nextStep?.ctaLabel || '本人確認書類を提出する',
 )
 const resolvedCtaTo = computed(
-  () => props.ctaTo || unlock.value.nextStep?.to || { name: 'profile-edit', hash: '#verification' },
+  () => props.ctaTo || unlock.value.nextStep?.to || '/profile/edit#verification',
 )
 
 const heroIcon = computed(() => {
   if (isPending.value) return IconClock
-  if (!unlock.value.isProfileComplete) return IconUserEdit
   if (props.feature === 'message') return IconMessages
+  if (!unlock.value.basicProfileComplete) return IconUserEdit
   if (props.feature === 'plus') return IconSparkles
   if (props.feature === 'photo') return IconPhoto
   return IconShieldCheck
@@ -106,16 +144,22 @@ const heroIcon = computed(() => {
 
 const steps = computed(() => [
   {
-    key: 'profile',
-    label: '基本プロフィール入力',
-    done: unlock.value.isProfileComplete,
-    active: !unlock.value.isProfileComplete,
+    key: 'basic_profile',
+    label: unlock.value.basicProfileComplete
+      ? '基本プロフィール入力（完了）'
+      : `基本プロフィール入力（あと${missingLabels.value.length || 1}項目）`,
+    done: unlock.value.basicProfileComplete,
+    active: !unlock.value.basicProfileComplete,
   },
   {
-    key: 'verify',
-    label: isPending.value ? '本人確認（審査中）' : '本人確認書類の提出',
+    key: 'identify',
+    label: isPending.value
+      ? '本人確認書類の提出（審査中）'
+      : isRejected.value
+        ? '本人確認書類の再提出'
+        : '本人確認書類の提出',
     done: unlock.value.isVerified,
-    active: unlock.value.isProfileComplete && !unlock.value.isVerified,
+    active: unlock.value.basicProfileComplete && !unlock.value.isVerified,
   },
 ])
 
@@ -145,7 +189,7 @@ function handleDismiss() {
     <div class="unlock-sheet">
       <div
         class="unlock-sheet__icon"
-        :class="{ 'is-pending': isPending }"
+        :class="{ 'is-pending': isPending, 'is-rejected': isRejected }"
         aria-hidden="true"
       >
         <component :is="heroIcon" :size="26" :stroke-width="1.75" />
@@ -168,6 +212,16 @@ function handleDismiss() {
           <span class="unlock-sheet__step-label">{{ step.label }}</span>
         </li>
       </ol>
+
+      <!-- 未入力の基本プロフィール項目チップ（Lv0時） -->
+      <div v-if="!unlock.basicProfileComplete && missingLabels.length" class="unlock-sheet__missing">
+        <p class="unlock-sheet__missing-title">未入力の基本項目</p>
+        <div class="unlock-sheet__missing-chips">
+          <span v-for="label in missingLabels" :key="label" class="unlock-sheet__missing-chip">
+            {{ label }}
+          </span>
+        </div>
+      </div>
 
       <div class="unlock-sheet__actions">
         <button
@@ -213,6 +267,11 @@ function handleDismiss() {
 .unlock-sheet__icon.is-pending {
   background: var(--status-warning-soft);
   color: var(--status-warning);
+}
+
+.unlock-sheet__icon.is-rejected {
+  background: var(--status-danger-soft);
+  color: var(--status-danger);
 }
 
 .unlock-sheet__title {
@@ -291,6 +350,38 @@ function handleDismiss() {
 .unlock-sheet__step-label {
   text-align: left;
   line-height: 1.4;
+}
+
+.unlock-sheet__missing {
+  width: 100%;
+  margin-top: var(--space-3);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.unlock-sheet__missing-title {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.unlock-sheet__missing-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.unlock-sheet__missing-chip {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--brand-primary-soft);
+  color: var(--brand-primary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 .unlock-sheet__actions {

@@ -87,6 +87,32 @@ const effectiveDenial = computed(() => {
   return null
 })
 
+const identityLockCopy = computed(() => {
+  const step = unlockState.value.nextStep
+  if (!unlockState.value.basicProfileComplete) {
+    return {
+      text: '基本プロフィール入力と本人確認を完了するとメッセージを送れます',
+      cta: 'ステップを見る',
+    }
+  }
+  if (step?.key === 'identify_pending') {
+    return {
+      text: '本人確認を審査中です（承認後に自動でメッセージを送れます）',
+      cta: '状況を確認する',
+    }
+  }
+  if (step?.key === 'identify_rejected') {
+    return {
+      text: '本人確認書類を再提出いただくとメッセージを送れます',
+      cta: '書類を再提出する',
+    }
+  }
+  return {
+    text: '本人確認を完了するとメッセージを送れます',
+    cta: '本人確認を進める',
+  }
+})
+
 const canSend = computed(() =>
   Boolean(text.value.trim()) && !sending.value && !effectiveDenial.value,
 )
@@ -453,7 +479,7 @@ watch(() => route.params.uid, async (v) => {
             <IconLock :size="18" :stroke-width="1.75" />
           </span>
           <p class="chat-lock-bar__text">
-            本人確認を完了するとメッセージを送れます
+            {{ identityLockCopy.text }}
           </p>
         </div>
         <button
@@ -461,7 +487,7 @@ watch(() => route.params.uid, async (v) => {
           class="chat-lock-bar__cta"
           @click="unlockOpen = true"
         >
-          本人確認を進める
+          {{ identityLockCopy.cta }}
         </button>
       </div>
 

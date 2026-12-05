@@ -417,6 +417,20 @@ const showUnlockCard = computed(
   () => Boolean(userStore.me) && !unlockState.value.isVerified && !unlockBannerDismissed.value,
 )
 
+const unlockCardHeadline = computed(() => {
+  if (!unlockState.value.basicProfileComplete) {
+    const missingCount = unlockState.value.missingBasicFields.length
+    return missingCount > 0
+      ? `まずは自由に閲覧できます（プロフあと${missingCount}項目＋本人確認で写真・トーク解放）`
+      : 'まずは自由に閲覧できます（プロフィールと本人確認で写真・トーク解放）'
+  }
+  return unlockState.value.nextStep?.title || '本人確認を完了すると鮮明な写真とトークが解放されます'
+})
+
+const unlockCardFeature = computed(() =>
+  unlockState.value.basicProfileComplete ? 'photo' : 'general',
+)
+
 onMounted(async () => {
   await Promise.all([
     loadRecommendations(),
@@ -463,14 +477,14 @@ onMounted(async () => {
       </div>
       <div class="search-unlock-card__body">
         <p class="search-unlock-card__title">
-          {{ unlockState.nextStep?.title || '本人確認を完了すると鮮明な写真とトークが解放されます' }}
+          {{ unlockCardHeadline }}
         </p>
         <button
           type="button"
           class="search-unlock-card__action"
-          @click="openUnlockSheet('photo')"
+          @click="openUnlockSheet(unlockCardFeature)"
         >
-          解放ステップを見る
+          {{ unlockState.nextStep?.ctaLabel || '解放ステップを見る' }}
         </button>
       </div>
       <button

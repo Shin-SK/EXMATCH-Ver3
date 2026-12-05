@@ -27,15 +27,6 @@ const props = defineProps({
   verifications: { type: [Array, Object], default: null },
 })
 
-const REQUIRED_FIXED = [
-  'nickname',
-  'gender',
-  'main_area',
-  'sexual_object_pref',
-  'lciq_score',
-  'date_of_birth',
-]
-
 const unlock = useUnlockState(
   () => props.me,
   () => props.verifications,
@@ -43,14 +34,9 @@ const unlock = useUnlockState(
 
 const isVerified = computed(() => unlock.value.isVerified)
 const identifyStatus = computed(() => unlock.value.identifyStatus)
+const missingBasicLabels = computed(() => unlock.value.missingBasicFieldLabels)
 
-const missingFixedCnt = computed(() => {
-  if (!props.me) return 0
-  return REQUIRED_FIXED.reduce((n, k) => {
-    const v = props.me[k]
-    return n + (v == null || String(v).trim() === '' ? 1 : 0)
-  }, 0)
-})
+const missingFixedCnt = computed(() => unlock.value.missingBasicFields.length)
 
 const missingCustomCnt = computed(() => {
   const req = props.fields.filter((f) => Boolean(f.required))
@@ -63,7 +49,7 @@ const missingCustomCnt = computed(() => {
 })
 
 const missingTotal = computed(() => missingFixedCnt.value + missingCustomCnt.value)
-const allFilled = computed(() => missingTotal.value === 0)
+const allFilled = computed(() => unlock.value.basicProfileComplete && missingCustomCnt.value === 0)
 
 const isStandard = computed(() => {
   const p = props.me?.plan
@@ -150,14 +136,20 @@ const tasks = computed(() => [
     key: 'profile',
     icon: IconUserEdit,
     title: '基本プロフィールを完成させる',
-    sub: allFilled.value ? '入力済み' : `あと ${missingTotal.value} 項目で完成`,
+    sub: allFilled.value
+      ? '入力済み'
+      : missingBasicLabels.value.length
+        ? `未入力：${missingBasicLabels.value.join('・')}`
+        : `あと ${missingTotal.value} 項目で完成`,
     statusLabel: '',
     statusTone: '',
     done: allFilled.value,
     actionable: !allFilled.value,
-    detail: `あと ${missingTotal.value} 項目で完成です。プロフィールが充実しているほど、価値観の合うお相手と出会いやすくなります。`,
-    ctaLabel: 'プロフィールを入力する',
-    to: { name: 'profile-edit' },
+    detail: missingBasicLabels.value.length
+      ? `未入力の基本項目（${missingBasicLabels.value.join('・')}）を入力すると、相性の良いお相手が見つかりやすくなります。`
+      : `あと ${missingTotal.value} 項目で完成です。プロフィールが充実しているほど、価値観の合うお相手と出会いやすくなります。`,
+    ctaLabel: '基本プロフィールを入力する',
+    to: '/profile/edit',
     useUnlockSheet: false,
   },
   {
@@ -210,8 +202,17 @@ const remainingCount = computed(() => totalCount.value - doneCount.value)
 const isAllDone = computed(() => remainingCount.value === 0)
 const percent = computed(() => Math.round((doneCount.value / totalCount.value) * 100))
 
-// 次にやる1アクション（審査中で待機中なら他の未完了アクションを優先提案）
+// 次にやる1アクション（サーバー unlock.next_step と整合：Lv0は基本プロフ優先、Lv1は本人確認優先）
 const nextActionTask = computed(() => {
+  const serverKey = unlock.value.nextStep?.key
+  if (serverKey === 'basic_profile') {
+    const profTask = tasks.value.find((t) => t.key === 'profile' && !t.done)
+    if (profTask) return profTask
+  }
+  if (serverKey === 'identify' || serverKey === 'identify_rejected') {
+    const verifyTask = tasks.value.find((t) => t.key === 'verify' && !t.done)
+    if (verifyTask) return verifyTask
+  }
   const actionable = tasks.value.find((t) => !t.done && t.actionable)
   if (actionable) return actionable
   return tasks.value.find((t) => !t.done) || null

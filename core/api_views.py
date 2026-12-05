@@ -18,9 +18,10 @@ from django.db.models import F, Value, Case, When, IntegerField, Max
 from django.db.models.functions import Abs, Power
 
 from rest_framework import status
+from rest_framework.authtoken.models import Token
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import MultiPartParser, FormParser
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.db.models import Exists, Subquery, OuterRef
@@ -46,7 +47,7 @@ def _validate_image(f):
 from .models import (UserProfile, ProfilePhoto, Match, Message, Block, Footprint, VerificationSubmission, ProfileField, ProfileFieldValue, Report, set_current_user,
                      VerificationDocument,
 )
-from .api_serializers import (ProfileSerializer, MeSerializer, PublicProfileSerializer, ProfileUpdateSerializer, ProfilePhotoSerializer, MatchSerializer, MessageSerializer, LikeReceivedSerializer, LikeSentSerializer, FootprintSerializer, UserBriefSerializer, ReportSerializer, VerificationSubmissionSerializer, ProfileFieldSerializer,
+from .api_serializers import (ProfileSerializer, MeSerializer, LightRegisterSerializer, PublicProfileSerializer, ProfileUpdateSerializer, ProfilePhotoSerializer, MatchSerializer, MessageSerializer, LikeReceivedSerializer, LikeSentSerializer, FootprintSerializer, UserBriefSerializer, ReportSerializer, VerificationSubmissionSerializer, ProfileFieldSerializer,
 )
 from .verification_images import normalize_verification_image
 from .compat import compat_percent, compat_summary, load_global_rules, score_candidate
@@ -1079,7 +1080,60 @@ class MeDeactivateAPI(_Base):
             me.save(update_fields=["is_active", "username", "email", "first_name", "last_name", "password"])
 
             # トークン失効
-            from rest_framework.authtoken.models import Token
             Token.objects.filter(user=me).delete()
 
         return Response({"ok": True, "detail": "退会処理が完了しました"})
+
+
+class LightRegisterAPI(APIView):
+    """
+    POST /api/auth/light-register/
+    最小5項目（nickname, email, password, gender, sexual_object_pref）で即時登録し、
+    DRF Token と /api/me/ 互換ペイロード（unlock 含む）を 201 で返す。
+    """
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    throttle_scope = "dj_rest_auth_register"
+
+    def post(self, request):
+        serializer = LightRegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            with transaction.atomic():
+                username = f"u{uuid4().hex[:12]}"
+                while User._base_manager.filter(username=username).exists():
+                    username = f"u{uuid4().hex[:12]}"
+
+                user = User.objects.create_user(
+                    username=username,
+                    email=data["email"],
+                    password=data["password"],
+                    is_active=True,
+                )
+                EmailAddress.objects.create(
+                    user=user,
+                    email=data["email"],
+                    verified=False,
+                    primary=True,
+                )
+                # core.signals.create_user_profile で自動生成済みの UserProfile を更新
+                profile, _ = UserProfile.objects.get_or_create(user=user)
+                profile.nickname = data["nickname"]
+                profile.gender = data["gender"]
+                profile.sexual_object_pref = data["sexual_object_pref"]
+                profile.save(update_fields=["nickname", "gender", "sexual_object_pref"])
+
+                token, _ = Token.objects.get_or_create(user=user)
+        except IntegrityError:
+            return Response(
+                {"email": ["このメールアドレスは既に登録されています。"]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        me_data = MeSerializer(profile, context={"request": request}).data
+        return Response(
+            {"key": token.key, "me": me_data},
+            status=status.HTTP_201_CREATED,
+        )

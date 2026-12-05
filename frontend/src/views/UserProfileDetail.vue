@@ -215,7 +215,11 @@ async function doLike() {
     const r = await likeUser(uid.value)
     if (r?.matched) {
       isMatched.value = true
-      router.push(`/chats/${uid.value}`)
+      if (unlockState.value.capabilities.sendMessage) {
+        router.push(`/chats/${uid.value}`)
+      } else {
+        openUnlock('message')
+      }
     } else {
       isLiked.value = true
     }
@@ -227,6 +231,10 @@ async function doLike() {
 }
 
 function toChat() {
+  if (!unlockState.value.capabilities.sendMessage) {
+    openUnlock('message')
+    return
+  }
   router.push(`/chats/${uid.value}`)
 }
 
@@ -455,7 +463,8 @@ watch(
           class="pd-cta pd-cta--primary"
           @click="toChat"
         >
-          <IconMessageCircle :size="20" :stroke-width="1.75" aria-hidden="true" />
+          <IconLock v-if="!unlockState.capabilities.sendMessage" :size="18" :stroke-width="2" aria-hidden="true" />
+          <IconMessageCircle v-else :size="20" :stroke-width="1.75" aria-hidden="true" />
           <span>メッセージを送る</span>
         </button>
 

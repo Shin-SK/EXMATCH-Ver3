@@ -1,38 +1,101 @@
 /* frontend/src/styles/pages/_signup.scss
- * Signup-specific styles complementing _auth.scss
+ * Light registration styles complementing _auth.scss
  * Zero hardcoded colors — semantic tokens only.
  */
 
-.signup-success {
-  align-items: center;
-  text-align: center;
+.signup-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
-.signup-success__icon {
-  width: 56px;
-  height: 56px;
+.signup-badge {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
-  background: var(--status-success-soft);
-  color: var(--status-success);
+  background: var(--brand-primary-soft);
+  color: var(--brand-primary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.signup-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+
+  legend {
+    float: none;
+    width: auto;
+    padding: 0;
+    margin: 0;
+  }
+}
+
+.signup-segment {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.signup-segment__btn {
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  user-select: none;
+  transition: background-color var(--dur-fast) var(--ease-standard),
+              border-color var(--dur-fast) var(--ease-standard),
+              color var(--dur-fast) var(--ease-standard);
+
+  &:hover {
+    background: var(--bg-subtle);
+  }
+
+  &.is-active {
+    background: var(--brand-primary-soft);
+    border-color: var(--brand-primary);
+    color: var(--brand-primary);
+    font-weight: 700;
+  }
 }
 
-.signup-success__message {
-  margin: 0;
-  font-size: var(--text-md);
-  line-height: 1.65;
-  color: var(--text-secondary);
-  text-align: center;
+.signup-consent {
+  min-height: var(--tap-min);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) 0;
+  cursor: pointer;
+  user-select: none;
 }
 
-.signup-legal {
-  margin: var(--space-1) 0 0;
+.signup-consent__box {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--brand-primary);
+  cursor: pointer;
+}
+
+.signup-consent__text {
   font-size: var(--text-sm);
-  line-height: 1.6;
-  color: var(--text-muted);
-  text-align: center;
+  line-height: 1.55;
+  color: var(--text-secondary);
 
   a {
     color: var(--brand-primary);

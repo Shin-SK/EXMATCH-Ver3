@@ -1035,3 +1035,217 @@ class ProfileListQueryCountTestCase(LocalMediaTestCase):
         self.assertEqual(response.data["count"], 8)
         self.assertTrue(all(row["user"]["profile_image_url"].endswith("-0.jpg") for row in response.data["results"]))
         self.assertEqual(small, large)
+
+
+# ====================================================================== #
+# ライト登録（POST /api/auth/light-register/）＆段階的アンロック（me.unlock）
+# ====================================================================== #
+class LightRegisterTestCase(LocalMediaTestCase):
+    def setUp(self):
+        cache.clear()
+        self.candidate = User.objects.create_user(username="light-candidate", password="Synthetic-Password-2026!")
+        self.candidate.userprofile.nickname = "候補さん"
+        self.candidate.userprofile.gender = "female"
+        self.candidate.userprofile.sexual_object_pref = "male"
+        self.candidate.userprofile.save()
+
+    def _payload(self, **overrides):
+        base = {
+            "nickname": "ライト太郎",
+            "email": "Light.Taro@Example.Test",
+            "password": "EXMatch-Synthetic-2026!",
+            "gender": "male",
+            "sexual_object_pref": "female",
+        }
+        base.update(overrides)
+        return base
+
+    def test_light_register_returns_token_and_unlocks_immediate_browsing_and_like(self):
+        api = APIClient()
+        res = api.post("/api/auth/light-register/", self._payload(), format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertTrue(res.data["key"])
+
+        me = res.data["me"]
+        self.assertEqual(me["nickname"], "ライト太郎")
+        self.assertEqual(me["gender"], "male")
+        self.assertEqual(me["sexual_object_pref"], "female")
+        self.assertIs(me["is_verified"], False)
+        self.assertEqual(me["identify_status"], "none")
+
+        unlock = me["unlock"]
+        self.assertEqual(unlock["stage"], 0)
+        self.assertIs(unlock["basic_profile_complete"], False)
+        self.assertEqual(unlock["missing_basic_fields"], ["date_of_birth", "main_area", "bio"])
+        self.assertEqual(
+            unlock["capabilities"],
+            {
+                "can_browse": True,
+                "can_like": True,
+                "can_message": False,
+                "can_view_clear_photos": False,
+                "can_view_plus_profile": False,
+            },
+        )
+        self.assertEqual(unlock["next_step"]["key"], "basic_profile")
+        self.assertEqual(unlock["next_step"]["cta_to"], "/profile/edit")
+
+        addr = EmailAddress.objects.get(email="light.taro@example.test")
+        self.assertFalse(addr.verified)
+        self.assertTrue(addr.primary)
+
+        # 返却された Token で即座に /api/me/, /api/profiles/, /api/recommendations/, /api/like/ が通る
+        authed = APIClient()
+        authed.credentials(HTTP_AUTHORIZATION="Token " + res.data["key"])
+
+        me_resp = authed.get("/api/me/")
+        self.assertEqual(me_resp.status_code, 200)
+        self.assertEqual(me_resp.data["unlock"]["stage"], 0)
+
+        profiles_resp = authed.get("/api/profiles/")
+        self.assertEqual(profiles_resp.status_code, 200)
+        cand_rows = [r for r in profiles_resp.data["results"] if r["id"] == self.candidate.pk]
+        self.assertEqual(len(cand_rows), 1)
+        self.assertIs(cand_rows[0]["viewer_photo_blurred"], True)
+
+        rec_resp = authed.get("/api/recommendations/")
+        self.assertEqual(rec_resp.status_code, 200)
+        self.assertIn("items", rec_resp.data)
+
+        like_resp = authed.post("/api/like/", {"user_id": self.candidate.pk}, format="json")
+        self.assertEqual(like_resp.status_code, 200)
+        self.assertIs(like_resp.data["ok"], True)
+
+        # マッチ成立後も未本人確認のためメッセージ送信は IDENTITY_REQUIRED で 403
+        Match.objects.filter(from_user_id=me["id"], to_user=self.candidate).update(status="matched")
+        msg_resp = authed.post(
+            f"/api/chats/{self.candidate.pk}/messages/", {"text": "こんにちは"}, format="json",
+        )
+        self.assertEqual(msg_resp.status_code, 403)
+        self.assertEqual(msg_resp.data["detail_code"], "IDENTITY_REQUIRED")
+
+    def test_light_register_rejects_duplicate_email_case_insensitively(self):
+        api = APIClient()
+        first = api.post("/api/auth/light-register/", self._payload(), format="json")
+        self.assertEqual(first.status_code, 201)
+        dup = api.post(
+            "/api/auth/light-register/",
+            self._payload(email="LIGHT.TARO@EXAMPLE.TEST"),
+            format="json",
+        )
+        self.assertEqual(dup.status_code, 400)
+        self.assertIn("email", dup.data)
+
+    def test_light_register_rejects_weak_password(self):
+        api = APIClient()
+        res = api.post("/api/auth/light-register/", self._payload(password="12345678"), format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("password", res.data)
+
+    def test_light_register_rejects_missing_and_invalid_fields(self):
+        api = APIClient()
+        missing = api.post("/api/auth/light-register/", {}, format="json")
+        self.assertEqual(missing.status_code, 400)
+        for field in ("nickname", "email", "password", "gender", "sexual_object_pref"):
+            self.assertIn(field, missing.data)
+
+        bad = api.post(
+            "/api/auth/light-register/",
+            self._payload(nickname="あ" * 31, gender="other", sexual_object_pref="other"),
+            format="json",
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("nickname", bad.data)
+        self.assertIn("gender", bad.data)
+        self.assertIn("sexual_object_pref", bad.data)
+
+    def test_light_register_ignores_stale_authorization_header(self):
+        api = APIClient()
+        api.credentials(HTTP_AUTHORIZATION="Token stale-invalid-token")
+        res = api.post(
+            "/api/auth/light-register/",
+            self._payload(email="stale-header@example.test"),
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201)
+
+
+class UnlockLifecycleTestCase(LocalMediaTestCase):
+    def setUp(self):
+        self.viewer = User.objects.create_user(username="unlock-viewer")
+        self.viewer.userprofile.nickname = "進行太郎"
+        self.viewer.userprofile.gender = "male"
+        self.viewer.userprofile.sexual_object_pref = "female"
+        self.viewer.userprofile.save()
+
+        self.target = User.objects.create_user(username="unlock-target")
+        self.target.userprofile.gender = "female"
+        self.target.userprofile.save()
+
+        self.api = APIClient()
+        self.api.force_authenticate(user=self.viewer)
+
+    def test_unlock_stage_progression_lv0_to_lv2(self):
+        # Lv0: 基本プロフ未完了
+        me = self.api.get("/api/me/").data
+        self.assertEqual(me["unlock"]["stage"], 0)
+        self.assertIs(me["unlock"]["basic_profile_complete"], False)
+        self.assertEqual(me["unlock"]["missing_basic_fields"], ["date_of_birth", "main_area", "bio"])
+        self.assertEqual(me["unlock"]["next_step"]["key"], "basic_profile")
+        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], True)
+
+        # Lv1: 基本プロフ完了（date_of_birth, main_area, bio を入力）
+        patched = self.api.patch(
+            "/api/me/",
+            {"date_of_birth": "1993-05-12", "main_area": "東京都 渋谷区", "bio": "よろしくお願いします。"},
+            format="json",
+        ).data
+        self.assertEqual(patched["unlock"]["stage"], 1)
+        self.assertIs(patched["unlock"]["basic_profile_complete"], True)
+        self.assertEqual(patched["unlock"]["missing_basic_fields"], [])
+        self.assertEqual(patched["unlock"]["identify_status"], "none")
+        self.assertEqual(patched["unlock"]["next_step"]["key"], "identify")
+        self.assertEqual(patched["unlock"]["next_step"]["cta_to"], "/profile/edit#verification")
+        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], True)
+
+        # 本人確認提出（pending）
+        _approve_identity(self.viewer, status=VerificationSubmission.Status.PENDING)
+        me = self.api.get("/api/me/").data
+        self.assertEqual(me["unlock"]["stage"], 1)
+        self.assertEqual(me["unlock"]["identify_status"], "pending")
+        self.assertEqual(me["unlock"]["next_step"]["key"], "identify_pending")
+        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], True)
+
+        # 本人確認差し戻し（rejected）
+        _approve_identity(self.viewer, status=VerificationSubmission.Status.REJECTED)
+        me = self.api.get("/api/me/").data
+        self.assertEqual(me["unlock"]["stage"], 1)
+        self.assertEqual(me["unlock"]["identify_status"], "rejected")
+        self.assertEqual(me["unlock"]["next_step"]["key"], "identify_rejected")
+        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], True)
+
+        # 本人確認承認（approved）→ Lv2
+        _approve_identity(self.viewer, status=VerificationSubmission.Status.APPROVED)
+        me = self.api.get("/api/me/").data
+        self.assertEqual(me["unlock"]["stage"], 2)
+        self.assertIs(me["unlock"]["is_verified"], True)
+        self.assertEqual(me["unlock"]["identify_status"], "approved")
+        self.assertIsNone(me["unlock"]["next_step"])
+        self.assertEqual(
+            me["unlock"]["capabilities"],
+            {
+                "can_browse": True,
+                "can_like": True,
+                "can_message": True,
+                "can_view_clear_photos": True,
+                "can_view_plus_profile": True,
+            },
+        )
+        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], False)
+
+    def test_unlock_is_not_exposed_on_other_member_serializers(self):
+        Match.objects.create(from_user=self.viewer, to_user=self.target, status="matched")
+        detail = self.api.get(f"/api/profiles/{self.target.pk}/").data
+        self.assertNotIn("unlock", detail)
+        match_partner = self.api.get("/api/matches/").data["results"][0]["partner"]
+        self.assertNotIn("unlock", match_partner)
