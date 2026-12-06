@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from core.models import Match, Message, Report, UserProfile, VerificationSubmission
+from core.models import Block, Match, Message, Report, UserProfile, VerificationSubmission
 from notifications.models import Notification
 from notifications.utils import send_notification_email
 
@@ -130,3 +130,40 @@ class NotificationAPITests(TestCase):
         self.assertEqual(self.api.post(f"/api/notifications/{foreign.pk}/read/").status_code, 404)
         foreign.refresh_from_db()
         self.assertFalse(foreign.is_read)
+
+    def test_notification_text_uses_nickname_never_username(self, send):
+        self.partner.userprofile.nickname = "パートナー花子"
+        self.partner.userprofile.save(update_fields=["nickname"])
+        Message.objects.create(sender=self.partner, receiver=self.member, text="こんにちは")
+        Match.objects.create(from_user=self.partner, to_user=self.member, status="like")
+
+        texts = [item["text"] for item in self.api.get("/api/notifications/").data["results"]]
+        self.assertTrue(all("パートナー花子" in t for t in texts))
+        self.assertTrue(all("api-partner" not in t for t in texts))
+
+        # ニックネーム未設定時は「会員」にフォールバックし、username は出さない
+        anon = User.objects.create_user(username="secret-login-id-99")
+        Message.objects.create(sender=anon, receiver=self.member, text="hi")
+        latest = self.api.get("/api/notifications/").data["results"][0]["text"]
+        self.assertIn("会員", latest)
+        self.assertNotIn("secret-login-id-99", latest)
+
+    def test_notifications_exclude_blocked_and_deactivated_senders(self, send):
+        other = User.objects.create_user(username="active-sender")
+        Message.objects.create(sender=self.partner, receiver=self.member, text="from partner")
+        Match.objects.create(from_user=self.partner, to_user=self.member, status="like")
+        Message.objects.create(sender=other, receiver=self.member, text="from other")
+
+        self.assertEqual(self.api.get("/api/notifications/unread/").data, {"unread": 2})
+        self.assertEqual(self.api.get("/api/notifications/").data["count"], 3)
+
+        # partner をブロックすると、partner のメッセージ/いいね通知は一覧・未読数から除外される
+        Block.objects.create(blocker=self.member, blocked=self.partner)
+        self.assertEqual(self.api.get("/api/notifications/unread/").data, {"unread": 1})
+        self.assertEqual(self.api.get("/api/notifications/").data["count"], 1)
+
+        # other が退会（is_active=False）した場合も除外される
+        other.is_active = False
+        other.save(update_fields=["is_active"])
+        self.assertEqual(self.api.get("/api/notifications/unread/").data, {"unread": 0})
+        self.assertEqual(self.api.get("/api/notifications/").data["count"], 0)

@@ -50,14 +50,26 @@ const isPending = computed(() => unlock.value.identifyStatus === IDENTIFY_STATUS
 const isRejected = computed(() => unlock.value.identifyStatus === IDENTIFY_STATUS.REJECTED)
 const missingLabels = computed(() => unlock.value.missingBasicFieldLabels || [])
 
+const PLUS_CONDITIONS_TEXT =
+  'プラスプロフィールは、双方の本人確認・マッチ成立・お相手の公開同意・プラスプロフィールオプション加入のすべてが揃うと閲覧できます。'
+
+const isVerifiedPlusHint = computed(() => props.feature === 'plus' && unlock.value.isVerified)
+
 const featureCopy = computed(() => {
+  if (isVerifiedPlusHint.value) {
+    return {
+      title: 'プラスプロフィールの閲覧条件',
+      description: PLUS_CONDITIONS_TEXT,
+    }
+  }
+
   if (isPending.value) {
     return {
       title: '本人確認を審査中です',
       description:
-        props.feature === 'message'
-          ? '確認が完了すると、マッチしたお相手とすぐにメッセージを送れるようになります。'
-          : '確認が完了すると、鮮明な写真・メッセージ・プラスプロフィールが自動で解放されます。',
+        props.feature === 'plus'
+          ? `承認後、${PLUS_CONDITIONS_TEXT}`
+          : '確認が完了すると、マッチしたお相手とすぐにメッセージを送れるようになります。',
     }
   }
 
@@ -65,9 +77,9 @@ const featureCopy = computed(() => {
     return {
       title: '本人確認書類の再提出をお願いします',
       description:
-        props.feature === 'message'
-          ? '鮮明な書類画像を再提出いただき承認されると、お相手とメッセージを送れるようになります。'
-          : '鮮明な書類画像を再提出いただき承認されると、鮮明な写真とトーク機能が解放されます。',
+        props.feature === 'plus'
+          ? `再提出が承認されると本人確認が完了します。${PLUS_CONDITIONS_TEXT}`
+          : '鮮明な書類画像を再提出いただき承認されると、お相手とメッセージを送れるようになります。',
     }
   }
 
@@ -81,15 +93,14 @@ const featureCopy = computed(() => {
     }
     if (props.feature === 'plus') {
       return {
-        title: 'プラスプロフィールを見るにはあと2ステップ',
-        description:
-          '基本プロフィール入力と本人確認を完了すると、結婚観や価値観などのプラスプロフィールを閲覧できます。',
+        title: 'プラスプロフィールを見るには',
+        description: `まずは基本プロフィールと本人確認を完了しましょう。${PLUS_CONDITIONS_TEXT}`,
       }
     }
     return {
       title: 'プロフィールと本人確認で体験が広がります',
       description:
-        'まずは自由にお相手を探せます。基本プロフィールと本人確認を完了すると、鮮明な写真の閲覧やトーク機能が解放されます。',
+        'まずは自由にお相手を探せます。基本プロフィールと本人確認を完了すると、マッチ後のメッセージ交換が解放されます。',
     }
   }
 
@@ -102,22 +113,21 @@ const featureCopy = computed(() => {
       }
     case 'plus':
       return {
-        title: '本人確認でプラスプロフィールを解放',
-        description:
-          '価値観や結婚観など、より詳しいプラスプロフィールを閲覧できるようになります。',
+        title: 'プラスプロフィールの閲覧条件',
+        description: PLUS_CONDITIONS_TEXT,
       }
     case 'general':
       return {
-        title: '本人確認で全機能を解放しましょう',
+        title: '本人確認を完了しましょう',
         description:
-          '本人確認を完了すると、鮮明な写真・トーク・プラスプロフィールがすべて解放されます。',
+          '本人確認を完了すると、マッチしたお相手と安心・安全にメッセージを交換できます。',
       }
     case 'photo':
     default:
       return {
-        title: '本人確認を完了すると鮮明な写真が見られます',
+        title: '本人確認を完了しましょう',
         description:
-          'お相手のプロフィール写真がくっきり表示され、マッチ後のメッセージ送信も解放されます。',
+          '公的書類による本人確認が完了すると、信頼ランクが上がり、マッチ後のメッセージ送信も解放されます。',
       }
   }
 })
@@ -126,12 +136,16 @@ const resolvedTitle = computed(() => props.title || featureCopy.value.title)
 const resolvedDescription = computed(
   () => props.description || featureCopy.value.description || unlock.value.nextStep?.description || '',
 )
-const resolvedCtaLabel = computed(
-  () => props.ctaLabel || unlock.value.nextStep?.ctaLabel || '本人確認書類を提出する',
-)
-const resolvedCtaTo = computed(
-  () => props.ctaTo || unlock.value.nextStep?.to || '/profile/edit#verification',
-)
+const resolvedCtaLabel = computed(() => {
+  if (props.ctaLabel) return props.ctaLabel
+  if (isVerifiedPlusHint.value) return 'プラスオプションを確認する'
+  return unlock.value.nextStep?.ctaLabel || '本人確認書類を提出する'
+})
+const resolvedCtaTo = computed(() => {
+  if (props.ctaTo) return props.ctaTo
+  if (isVerifiedPlusHint.value) return '/plan/checkout'
+  return unlock.value.nextStep?.to || '/profile/edit#verification'
+})
 
 const heroIcon = computed(() => {
   if (isPending.value) return IconClock

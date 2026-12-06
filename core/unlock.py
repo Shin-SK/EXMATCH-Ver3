@@ -2,12 +2,18 @@
 """
 段階的機能解放（Progressive Unlock）および信頼ランク（Trust Tier）の単一の真実（Single Source of Truth）。
 
-ステージ定義:
-- Lv0: ライト登録直後（閲覧・いいね可／写真ブラー／メッセージ・プラスプロフ未解放）
-- Lv1: 基本プロフィール完了（閲覧・いいね可／本人確認待ち）
-- Lv2: 本人確認承認済み（写真鮮明化・メッセージ送信・プラスプロフィール解放）
+ユーザー確定方針:
+- ログイン後の写真は最初から鮮明表示（`can_view_clear_photos = True` / `viewer_photo_blurred = False`）。
+  将来「会員任意の本人確認済み限定ぼかしトグル」を追加できる構造を維持。
+- 未確認ユーザー（!is_verified）の検索一覧閲覧は最大 `UNVERIFIED_MAX_SEARCH_PAGE` ページ（60件）までとし、
+  大量スクレイピングを防止しつつ初期体験を損なわない。
 
-信頼ランク（Trust Tier）定義（将来の条件調整は本モジュールの定数・関数1箇所で完結）:
+ステージ定義:
+- Lv0: ライト登録直後（鮮明写真閲覧・いいね可／メッセージ・プラスプロフ未解放）
+- Lv1: 基本プロフィール完了（本人確認待ち）
+- Lv2: 本人確認承認済み（メッセージ送信・プラスプロフィール・無制限検索閲覧を解放）
+
+信頼ランク（Trust Tier）定義:
 - gold : 基本プロフ完了 ＋ LCIQスコア登録 ＋ 本人確認(identify)承認 ＋ 独身証明(single)承認
 - coral: 基本プロフ完了 ＋ LCIQスコア登録 ＋ 本人確認(identify)承認
 - navy : 基本プロフ完了
@@ -16,6 +22,9 @@
 from core.models import VerificationSubmission
 
 IDENTIFY_STATUS_NONE = "none"
+
+# Lv0/Lv1 未確認ユーザーの /api/profiles/ 検索ページ上限（20件/頁 × 3頁 = 60件）
+UNVERIFIED_MAX_SEARCH_PAGE = 3
 
 TRUST_TIER_NONE = "none"
 TRUST_TIER_NAVY = "navy"
@@ -107,16 +116,21 @@ def viewer_is_verified(request) -> bool:
     return cached
 
 
-def is_photo_blurred_for_viewer(request, target_user_id) -> bool:
+def is_photo_blurred_for_viewer(request, target_user_id, *, target_profile=None) -> bool:
     """
-    他会員の写真をブラー表示すべきか（fail-closed）。
-    - 本人プロフィール閲覧時は常に False
-    - 閲覧者が Lv2（is_verified）なら False、それ以外は True
+    他会員の写真をブラー表示すべきか。
+    - 未認証リクエストは fail-closed で True
+    - ログイン済み会員にはデフォルトで鮮明表示（False）
+    - 将来 `target_profile` に「本人確認済みのみ鮮明公開」トグルを追加する場合はここで1行判定する
     """
     user = getattr(request, "user", None)
-    if user is not None and user.is_authenticated and target_user_id == user.id:
+    if user is None or not user.is_authenticated:
+        return True
+    if target_user_id == user.id:
         return False
-    return not viewer_is_verified(request)
+    if target_profile is not None and getattr(target_profile, "blur_for_unverified", False):
+        return not viewer_is_verified(request)
+    return False
 
 
 def missing_basic_profile_fields(profile) -> list[str]:
@@ -168,7 +182,6 @@ def build_trust_summary(user, profile=None, *, approved_docs: set[str] | None = 
             "trust_next_hint": "独身証明書が承認されるとゴールドランク（フル確認済）になります。",
         }
 
-    # navy（基本プロフ完了、LCIQ または 本人確認 が未完了）
     missing_for_coral = []
     if not has_lciq:
         missing_for_coral.append("LCIQスコア登録")
@@ -221,7 +234,7 @@ def build_unlock_state(user, profile=None, *, identify_status: str | None = None
             "can_browse": True,
             "can_like": True,
             "can_message": verified,
-            "can_view_clear_photos": verified,
+            "can_view_clear_photos": True,
             "can_view_plus_profile": verified,
         },
         "next_step": next_step,
@@ -235,7 +248,7 @@ def _resolve_next_step(*, verified: bool, basic_complete: bool, identify_status:
         return {
             "key": "identify_rejected",
             "label": "本人確認書類を再提出する",
-            "description": "鮮明な身分証明書を再提出いただくと、写真の鮮明表示とメッセージが解放されます。",
+            "description": "鮮明な身分証明書を再提出いただくと、メッセージ送信とプラスプロフィールが解放されます。",
             "cta_to": "/profile/edit#verification",
         }
     if not basic_complete:
@@ -249,12 +262,12 @@ def _resolve_next_step(*, verified: bool, basic_complete: bool, identify_status:
         return {
             "key": "identify_pending",
             "label": "本人確認を審査中です",
-            "description": "承認が完了すると、鮮明な写真とメッセージ・プラスプロフィールが自動で解放されます。",
+            "description": "承認が完了すると、メッセージ送信とプラスプロフィールが自動で解放されます。",
             "cta_to": "/profile/edit#verification",
         }
     return {
         "key": "identify",
         "label": "本人確認を完了する",
-        "description": "身分証明書が承認されると、鮮明な写真とトーク・プラスプロフィールが解放されます。",
+        "description": "身分証明書が承認されると、メッセージ送信とプラスプロフィールが解放されます。",
         "cta_to": "/profile/edit#verification",
     }

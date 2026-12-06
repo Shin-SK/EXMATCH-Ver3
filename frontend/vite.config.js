@@ -10,7 +10,10 @@ export default defineConfig({
     VitePWA({
       devOptions: { enabled: false },
       registerType: 'autoUpdate',
-      includeAssets: ['/favicon.svg', '/apple-touch-icon.png', '/192x192.png', '/512×512.png'],
+      includeAssets: ['/favicon.svg', '/apple-touch-icon.png', '/192x192.png', '/512x512.png'],
+      workbox: {
+        navigateFallbackDenylist: [/^\/(api|admin|accounts|payments|static|media)/],
+      },
       manifest: {
         name: 'EXMATCH｜真剣婚活マッチング',
         short_name: 'EXMATCH',
@@ -24,7 +27,7 @@ export default defineConfig({
         background_color: '#FFFFFF',
         icons: [
           { src: '/192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-          { src: '/512×512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+          { src: '/512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
         ],
       },
     }),

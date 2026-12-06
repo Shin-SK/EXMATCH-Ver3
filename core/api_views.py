@@ -1,12 +1,14 @@
 # core/api_views.py
 from datetime import date, timedelta
+from io import BytesIO
 from uuid import uuid4
 
 from allauth.account.models import EmailAddress
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import transaction, IntegrityError
+from django.core.files.base import ContentFile
+from django.db import connection, transaction, IntegrityError
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -27,14 +29,16 @@ from rest_framework.views import APIView
 from django.db.models import Exists, Subquery, OuterRef
 
 # ── ファイルアップロード バリデーション ──
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 ALLOWED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
 MAX_UPLOAD_SIZE = 10 * 1024 * 1024  # 10 MB（スマホ高画質対応）
 MAX_IMAGE_PIXELS = 24_000_000
+MAX_PUBLIC_IMAGE_DIM = 1600
 MAX_PHOTOS = 5
 MAX_CUSTOM_FIELD_VALUE_LEN = 1000
+MAX_RECOMMENDATION_CANDIDATES = 500
 
 
 def _validate_image(f):
@@ -76,6 +80,40 @@ def _validate_image(f):
         if hasattr(f, "seek"):
             f.seek(0)
     return None
+
+
+def _normalize_public_image(f):
+    """公開画像（プロフィール写真・LCIQ画像等）を検証・EXIF除去・JPEG再エンコードする。"""
+    err = _validate_image(f)
+    if err:
+        return None, err
+    try:
+        if hasattr(f, "seek"):
+            f.seek(0)
+        with Image.open(f) as src:
+            img = ImageOps.exif_transpose(src).convert("RGB")
+            img.thumbnail((MAX_PUBLIC_IMAGE_DIM, MAX_PUBLIC_IMAGE_DIM))
+            buf = BytesIO()
+            img.save(buf, format="JPEG", quality=88)
+        return ContentFile(buf.getvalue(), name=f"{uuid4().hex}.jpg"), None
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, ValueError):
+        return None, Response(
+            {"detail": "有効な画像ファイル（JPEG / PNG / WebP）を選択してください", "code": "INVALID_IMAGE"},
+            status=400,
+        )
+
+
+def _delete_storage_files(targets):
+    """トランザクションコミット後に複数ストレージファイルを安全に削除する。"""
+    seen = set()
+    for storage, name in targets:
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        try:
+            storage.delete(name)
+        except Exception:
+            pass
 from .models import (UserProfile, ProfilePhoto, Match, Message, Block, Footprint, VerificationSubmission, ProfileField, ProfileFieldValue, Report, set_current_user,
                      VerificationDocument,
 )
@@ -83,6 +121,7 @@ from .api_serializers import (ProfileSerializer, MeSerializer, LightRegisterSeri
 )
 from .verification_images import normalize_verification_image
 from .compat import compat_percent, compat_summary, load_global_rules, score_candidate
+from .unlock import UNVERIFIED_MAX_SEARCH_PAGE, viewer_is_verified
 from .utils import can_view_plus_profile, contains_ng, conversation_is_blocked, lock_members, message_send_denial, register_like, toggle_member_block
 
 User = get_user_model()
@@ -147,8 +186,19 @@ class ProfilesAPI(_Base):
     """
     def get(self, request):
         # ─────────────────────────────────────────────────────────────
-        # 0) 入力取得
+        # 0) 入力取得 & 未本人確認ユーザーのページ上限チェック
         # ─────────────────────────────────────────────────────────────
+        page_param = (request.GET.get("page") or "").strip().lower()
+        is_verified_viewer = viewer_is_verified(request)
+        if not is_verified_viewer and page_param.isdigit() and int(page_param) > UNVERIFIED_MAX_SEARCH_PAGE:
+            return Response(
+                {
+                    "detail": "さらに多くのお相手を見るには本人確認を完了してください",
+                    "code": "BROWSE_LIMIT_UNVERIFIED",
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         q = (request.GET.get("q") or "").strip()
         gender_param = request.GET.get("gender")
         two_way = (request.GET.get("two_way") or "").lower() in ("1", "true", "yes")
@@ -269,11 +319,11 @@ class ProfilesAPI(_Base):
         lon_s = (request.GET.get("lon") or "").strip()
         if radius or lat_s or lon_s:
             try:
-                R = _parse_float_param(radius, min_value=0, max_value=20000, exclusive_min=True)
+                R = _parse_float_param(radius, min_value=5, max_value=20000, exclusive_min=False)
                 lat0 = _parse_float_param(lat_s, min_value=-90, max_value=90)
                 lon0 = _parse_float_param(lon_s, min_value=-180, max_value=180)
             except ValueError:
-                return _bad_param("位置・半径パラメータが不正です")
+                return _bad_param("位置・半径パラメータが不正です（半径は5km以上で指定してください）")
 
             if R is not None and lat0 is not None and lon0 is not None:
                 # 緯度1度 ≒ 111.32 km、経度は緯度により収縮するので cos(lat) 補正
@@ -313,6 +363,14 @@ class ProfilesAPI(_Base):
         # ─────────────────────────────────────────────────────────────
         paginator = PageNumberPagination()
         page = paginator.paginate_queryset(qs, request)
+        if not is_verified_viewer and getattr(paginator, "page", None) and paginator.page.number > UNVERIFIED_MAX_SEARCH_PAGE:
+            return Response(
+                {
+                    "detail": "さらに多くのお相手を見るには本人確認を完了してください",
+                    "code": "BROWSE_LIMIT_UNVERIFIED",
+                },
+                status=status.HTTP_403_FORBIDDEN,
+            )
         data = PublicProfileSerializer(page, many=True, context={"request": request}).data
         return paginator.get_paginated_response(data)
 
@@ -392,11 +450,9 @@ class MessagesAPI(APIView):
 
     def get(self, request, user_id):
         me = request.user
-        other = get_object_or_404(User.objects.filter(is_active=True), id=user_id)
-
-        # 閲覧ブロック
-        if conversation_is_blocked(me, other):
-            return Response({"detail": "ブロック中です", "detail_code": "BLOCKED"}, status=403)
+        other = User._base_manager.filter(id=user_id, is_active=True).first()
+        if other is None or conversation_is_blocked(me, other):
+            return Response({"detail": "ユーザーが見つかりません"}, status=404)
 
         try:
             after = int(request.query_params.get("after", 0))
@@ -435,6 +491,8 @@ class MessagesAPI(APIView):
             return Response({"detail": "ユーザーが見つかりません"}, status=404)
         other = members[user_id]
         denial = message_send_denial(me, other)
+        if denial == "BLOCKED":
+            return Response({"detail": "ユーザーが見つかりません"}, status=404)
         if denial:
             return Response({"detail_code": denial}, status=403)
 
@@ -734,6 +792,30 @@ class MeCustomFieldsAPI(_Base):
                 "missing_fields": missing,
             }, status=400)
 
+        # select / radio / checkbox の選択肢バリデーション
+        for key, value in updates.items():
+            field = fields[key]
+            raw_str = str(value).strip()
+            if not raw_str:
+                continue
+            choices = [c.strip() for c in (field.field_choices or "").splitlines() if c.strip()]
+            if not choices:
+                continue
+            allowed = set(choices)
+            if field.field_type in ("select", "radio"):
+                if raw_str not in allowed:
+                    return Response({
+                        "detail": f"{field.field_label}の選択肢が不正です",
+                        "code": "INVALID_CHOICE",
+                    }, status=400)
+            elif field.field_type == "checkbox":
+                selected = [tok.strip() for tok in raw_str.split(",") if tok.strip()]
+                if any(tok not in allowed for tok in selected):
+                    return Response({
+                        "detail": f"{field.field_label}の選択肢が不正です",
+                        "code": "INVALID_CHOICE",
+                    }, status=400)
+
         with transaction.atomic():
             for key, val in updates.items():
                 field = fields[key]
@@ -835,7 +917,7 @@ class MeAvatarAPI(_Base):
         f = request.FILES.get('image')
         if not f:
             return Response({"detail":"imageは必須です"}, status=400)
-        err = _validate_image(f)
+        normalized, err = _normalize_public_image(f)
         if err:
             return err
         me = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
@@ -843,12 +925,12 @@ class MeAvatarAPI(_Base):
         main = ProfilePhoto.objects.filter(user=me).order_by('order', 'created_at').first()
         if main:
             old_storage, old_name = main.image.storage, main.image.name
-            main.image = f
+            main.image = normalized
             main.save(update_fields=["image", "updated_at"])
             if old_name and old_name != main.image.name:
                 transaction.on_commit(lambda: old_storage.delete(old_name), robust=True)
         else:
-            ProfilePhoto.objects.create(user=me, image=f, order=0)
+            ProfilePhoto.objects.create(user=me, image=normalized, order=0)
         ProfilePhoto.sync_main_to_profile(me)
         prof = me.userprofile
         prof.refresh_from_db()
@@ -892,7 +974,7 @@ class MePhotosAPI(_Base):
         f = request.FILES.get('image')
         if not f:
             return Response({"detail": "imageは必須です"}, status=400)
-        err = _validate_image(f)
+        normalized, err = _normalize_public_image(f)
         if err:
             return err
 
@@ -900,7 +982,7 @@ class MePhotosAPI(_Base):
         last = ProfilePhoto.objects.filter(user=me).order_by('-order').first()
         new_order = (last.order + 1) if last else 0
 
-        photo = ProfilePhoto.objects.create(user=me, image=f, order=new_order)
+        photo = ProfilePhoto.objects.create(user=me, image=normalized, order=new_order)
         ProfilePhoto.sync_main_to_profile(me)
         return Response(ProfilePhotoSerializer(photo, context={"request": request}).data, status=201)
 
@@ -947,24 +1029,34 @@ class MeLciqImageAPI(_Base):
     parser_classes = (MultiPartParser, FormParser)
     throttle_scope = "upload"
 
+    @transaction.atomic
     def post(self, request):
         f = request.FILES.get('image')
         if not f:
             return Response({"detail":"imageは必須です"}, status=400)
-        err = _validate_image(f)
+        normalized, err = _normalize_public_image(f)
         if err:
             return err
-        prof = request.user.userprofile
-        prof.lciq_image = f
+        me = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
+        prof = me.userprofile
+        old_storage = prof.lciq_image.storage if prof.lciq_image else None
+        old_name = prof.lciq_image.name if prof.lciq_image else ""
+        prof.lciq_image = normalized
         prof.save(update_fields=["lciq_image"])
+        if old_storage and old_name and old_name != prof.lciq_image.name:
+            transaction.on_commit(lambda s=old_storage, n=old_name: s.delete(n), robust=True)
         return Response(MeSerializer(prof, context={"request": request}).data, status=201)
 
+    @transaction.atomic
     def delete(self, request):
-        prof = request.user.userprofile
+        me = get_object_or_404(User.objects.select_for_update(), pk=request.user.pk, is_active=True)
+        prof = me.userprofile
         if prof.lciq_image:
-            prof.lciq_image.delete(save=False)
+            storage, name = prof.lciq_image.storage, prof.lciq_image.name
             prof.lciq_image = None
             prof.save(update_fields=["lciq_image"])
+            if name:
+                transaction.on_commit(lambda s=storage, n=name: s.delete(n), robust=True)
         return Response({"ok": True})
 
 # 送信したLike一覧
@@ -993,12 +1085,14 @@ class FootprintTouchAPI(_Base):
     """POST /api/footprints/<user_id>/touch/"""
     def post(self, request, user_id):
         me = request.user
-        other = get_object_or_404(User._base_manager, id=user_id, is_active=True)
+        other = User._base_manager.filter(id=user_id, is_active=True).first()
+        if other is None:
+            return Response({"detail": "ユーザーが見つかりません"}, status=404)
         if other.id == me.id:
             return Response({"detail": "自分自身です"}, status=400)
-        # ブロック中は記録しない
+        # ブロック中は非存在と同一の 404 を返す（ブロック検知オラクル対策）
         if conversation_is_blocked(me, other):
-            return Response({"detail": "ブロック中です"}, status=403)
+            return Response({"detail": "ユーザーが見つかりません"}, status=404)
 
         # 直近10分以内に同一足跡があれば重複作成しない
         since = timezone.now() - timedelta(minutes=10)
@@ -1107,14 +1201,14 @@ class RecommendationsAPI(_Base):
         if my_sexual_pref:
             qs = qs.filter(gender=my_sexual_pref)
 
-        qs = qs.distinct()
+        qs = qs.order_by("-id").distinct()
 
-        # N+1 対策: ProfileFieldValue を全候補分まとめて取得し
-        # custom_values キャッシュを事前に構築する
-        candidates = list(qs)
+        # N+1 対策 + メモリ上限: 最大 MAX_RECOMMENDATION_CANDIDATES 件に制限し、
+        # normal カテゴリの ProfileFieldValue のみまとめて取得（plus 非公開項目の漏洩防止）
+        candidates = list(qs[:MAX_RECOMMENDATION_CANDIDATES])
         if candidates:
             pfvs = (ProfileFieldValue.objects
-                    .filter(user_profile__in=candidates)
+                    .filter(user_profile__in=candidates, field__category="normal")
                     .select_related("field"))
             pfv_map: dict = {}
             for pfv in pfvs:
@@ -1125,10 +1219,10 @@ class RecommendationsAPI(_Base):
             for c in candidates:
                 c._cached_custom_values = pfv_map.get(c.pk, {})
 
-        # Python側でスコアリング → eligible のみ残す
+        # Python側でスコアリング → eligible のみ残す（ブロック除外済みのため skip_block_check=True）
         results = []
         for candidate in candidates:
-            result = score_candidate(viewer, candidate, rules)
+            result = score_candidate(viewer, candidate, rules, skip_block_check=True)
             if result["eligible"]:
                 results.append((result["score"], result["reasons"], candidate))
 
@@ -1148,31 +1242,67 @@ class RecommendationsAPI(_Base):
 
 
 class MeDeactivateAPI(_Base):
-    """POST /api/me/deactivate/ - 退会（ソフトデリート）"""
+    """POST /api/me/deactivate/ - 退会（ソフトデリート + 個人情報・ストレージ完全削除）"""
     def post(self, request):
         me = request.user
+        files_to_delete = []
         with transaction.atomic():
             me = get_user_model().objects.select_for_update().get(pk=me.pk)
             prof = me.userprofile
+
+            # コミット後にストレージ実ファイルを削除する対象を収集
+            for photo in ProfilePhoto.objects.filter(user=me):
+                if photo.image and photo.image.name:
+                    files_to_delete.append((photo.image.storage, photo.image.name))
+            if prof.profile_image and prof.profile_image.name:
+                files_to_delete.append((prof.profile_image.storage, prof.profile_image.name))
+            if prof.lciq_image and prof.lciq_image.name:
+                files_to_delete.append((prof.lciq_image.storage, prof.lciq_image.name))
+            if prof.id_doc_image and prof.id_doc_image.name:
+                id_doc_name = prof.id_doc_image.name
+                shared_other = (
+                    UserProfile.objects.exclude(pk=prof.pk).filter(id_doc_image=id_doc_name).exists()
+                    or VerificationSubmission.objects.exclude(user=me).filter(image=id_doc_name).exists()
+                )
+                if not shared_other:
+                    files_to_delete.append((prof.id_doc_image.storage, id_doc_name))
+            for sub in VerificationSubmission.objects.filter(user=me):
+                if sub.image and sub.image.name:
+                    sub_name = sub.image.name
+                    shared_other = (
+                        VerificationSubmission.objects.exclude(user=me).filter(image=sub_name).exists()
+                        or UserProfile.objects.exclude(pk=prof.pk).filter(id_doc_image=sub_name).exists()
+                    )
+                    if not shared_other:
+                        files_to_delete.append((sub.image.storage, sub_name))
+
             VerificationDocument.objects.filter(submission__user=me).delete()
-            VerificationSubmission.objects.filter(user=me, image="").delete()
-            # ProfilePhoto も削除
+            VerificationSubmission.objects.filter(user=me).delete()
             ProfilePhoto.objects.filter(user=me).delete()
             ProfileFieldValue.objects.filter(user_profile=prof).delete()
 
-            # ソフトデリート: 個人情報を匿名化
+            # ソフトデリート: 個人情報を完全匿名化
             prof.deleted_at = timezone.now()
             prof.nickname = "退会済みユーザー"
             prof.bio = ""
             prof.date_of_birth = None
             prof.profile_image = None
             prof.lciq_image = None
+            prof.id_doc_image = None
+            prof.id_doc_verified = False
+            prof.main_area = ""
+            prof.gender = None
+            prof.sexual_object_pref = None
+            prof.blood_type = None
+            prof.lciq_score = None
+            prof.share_plus_profile = False
             prof.latitude = None
             prof.longitude = None
             prof.save(update_fields=[
                 "deleted_at", "nickname", "bio", "date_of_birth",
-                "profile_image", "lciq_image", "id_doc_image",
-                "latitude", "longitude",
+                "profile_image", "lciq_image", "id_doc_image", "id_doc_verified",
+                "main_area", "gender", "sexual_object_pref", "blood_type",
+                "lciq_score", "share_plus_profile", "latitude", "longitude",
             ])
 
             EmailAddress.objects.filter(user=me).delete()
@@ -1186,6 +1316,10 @@ class MeDeactivateAPI(_Base):
 
             # トークン失効
             Token.objects.filter(user=me).delete()
+
+            if files_to_delete:
+                targets = list(files_to_delete)
+                transaction.on_commit(lambda t=targets: _delete_storage_files(t), robust=True)
 
         return Response({"ok": True, "detail": "退会処理が完了しました"})
 
@@ -1204,22 +1338,37 @@ class LightRegisterAPI(APIView):
         serializer = LightRegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
+        email = data["email"]
 
         try:
             with transaction.atomic():
+                # 同時リクエストによる同一メール二重登録を防止
+                if connection.vendor == "postgresql":
+                    with connection.cursor() as cursor:
+                        cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", [email.lower()])
+
+                if (
+                    User._base_manager.select_for_update().filter(email__iexact=email).exists()
+                    or EmailAddress.objects.select_for_update().filter(email__iexact=email).exists()
+                ):
+                    return Response(
+                        {"email": ["このメールアドレスは既に登録されています。"]},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
                 username = f"u{uuid4().hex[:12]}"
                 while User._base_manager.filter(username=username).exists():
                     username = f"u{uuid4().hex[:12]}"
 
                 user = User.objects.create_user(
                     username=username,
-                    email=data["email"],
+                    email=email,
                     password=data["password"],
                     is_active=True,
                 )
                 EmailAddress.objects.create(
                     user=user,
-                    email=data["email"],
+                    email=email,
                     verified=False,
                     primary=True,
                 )

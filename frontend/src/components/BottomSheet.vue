@@ -32,9 +32,48 @@ const emit = defineEmits(['update:modelValue', 'close', 'opened'])
 const slots = useSlots()
 const titleId = `bottom-sheet-title-${++idCounter}`
 const sheetRef = ref(null)
-const closeButtonRef = ref(null)
+const dragOffset = ref(0)
+const isDragging = ref(false)
+let dragStartY = 0
 let triggerEl = null
 let lockHeld = false
+
+const SWIPE_CLOSE_THRESHOLD = 80
+
+const panelStyle = computed(() => {
+  const style = { maxHeight: props.maxHeight }
+  if (dragOffset.value > 0) {
+    style.transform = `translateY(${dragOffset.value}px)`
+  }
+  return style
+})
+
+function onHandleTouchStart(event) {
+  if (!props.closeOnBackdrop) return
+  const touch = event.touches?.[0]
+  if (!touch) return
+  dragStartY = touch.clientY
+  dragOffset.value = 0
+  isDragging.value = true
+}
+
+function onHandleTouchMove(event) {
+  if (!isDragging.value) return
+  const touch = event.touches?.[0]
+  if (!touch) return
+  const delta = touch.clientY - dragStartY
+  dragOffset.value = delta > 0 ? delta : 0
+}
+
+function onHandleTouchEnd() {
+  if (!isDragging.value) return
+  const shouldClose = dragOffset.value >= SWIPE_CLOSE_THRESHOLD
+  isDragging.value = false
+  dragOffset.value = 0
+  if (shouldClose) {
+    requestClose()
+  }
+}
 
 const isOpen = computed({
   get: () => props.modelValue,
@@ -121,14 +160,11 @@ watch(
       lockScroll()
       await nextTick()
       if (!isOpen.value) return
-      if (closeButtonRef.value) {
-        closeButtonRef.value.focus()
-      } else {
-        const first = sheetRef.value?.querySelector(FOCUSABLE_SELECTOR)
-        ;(first || sheetRef.value)?.focus()
-      }
+      sheetRef.value?.focus({ preventScroll: true })
       emit('opened')
     } else if (prevOpen) {
+      isDragging.value = false
+      dragOffset.value = 0
       unlockScroll()
       const restoreTarget = triggerEl
       triggerEl = null
@@ -159,15 +195,24 @@ onBeforeUnmount(() => {
         <div
           ref="sheetRef"
           class="bs-panel"
+          :class="{ 'is-dragging': isDragging }"
           role="dialog"
           aria-modal="true"
           :aria-labelledby="props.title ? titleId : undefined"
           :aria-label="computedAriaLabel"
           tabindex="-1"
-          :style="{ maxHeight: props.maxHeight }"
+          :style="panelStyle"
           @keydown="onKeydown"
         >
-          <div v-if="props.showHandle" class="bs-handle-wrap" aria-hidden="true">
+          <div
+            v-if="props.showHandle"
+            class="bs-handle-wrap"
+            aria-hidden="true"
+            @touchstart.passive="onHandleTouchStart"
+            @touchmove.prevent="onHandleTouchMove"
+            @touchend="onHandleTouchEnd"
+            @touchcancel="onHandleTouchEnd"
+          >
             <span class="bs-handle" />
           </div>
 
@@ -179,7 +224,6 @@ onBeforeUnmount(() => {
             </div>
             <button
               v-if="props.showClose"
-              ref="closeButtonRef"
               type="button"
               class="bs-close"
               :aria-label="props.closeLabel"
@@ -238,13 +282,20 @@ onBeforeUnmount(() => {
   flex-direction: column;
   overflow: hidden;
   outline: none;
+  transition: transform var(--dur-fast) var(--ease-standard);
+}
+
+.bs-panel.is-dragging {
+  transition: none;
 }
 
 .bs-handle-wrap {
   display: flex;
   justify-content: center;
-  padding: var(--space-2) 0 var(--space-1);
+  padding: var(--space-3) 0 var(--space-2);
   flex-shrink: 0;
+  touch-action: none;
+  cursor: grab;
 }
 
 .bs-handle {

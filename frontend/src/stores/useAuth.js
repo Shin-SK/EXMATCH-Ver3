@@ -1,6 +1,5 @@
 import { defineStore } from 'pinia'
 import { api } from '@/api'
-import { useProfiles } from '@/stores/useProfiles'
 import { useUnread } from '@/stores/useUnread'
 import { useUser } from '@/stores/useUser'
 
@@ -14,7 +13,6 @@ export const useAuth = defineStore('auth', {
       const nextToken = token || ''
       if (this.token !== nextToken) {
         useUser().clear()
-        useProfiles().clear()
         const unread = useUnread()
         unread.stopPolling()
         unread.$reset()

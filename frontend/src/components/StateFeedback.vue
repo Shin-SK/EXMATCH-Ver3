@@ -20,7 +20,8 @@ const props = defineProps({
   variant: {
     type: String,
     default: 'default',
-    validator: (v) => ['default', 'compact', 'skeleton-cards', 'skeleton-list'].includes(v),
+    validator: (v) =>
+      ['default', 'compact', 'skeleton-cards', 'skeleton-mini-cards', 'skeleton-list'].includes(v),
   },
   skeletonCount: { type: Number, default: 4 },
   icon: { type: [Object, Function], default: null },
@@ -66,6 +67,22 @@ function onActionClick() {
         <div class="sf-shimmer sf-skeleton-line sf-skeleton-line--title" />
         <div class="sf-shimmer sf-skeleton-line sf-skeleton-line--sub" />
       </div>
+    </div>
+  </div>
+
+  <!-- Loading: Skeleton Mini Cards (2-col circular avatar grid) -->
+  <div
+    v-else-if="props.state === 'loading' && props.variant === 'skeleton-mini-cards'"
+    class="sf-skeleton-mini-cards"
+    role="status"
+    aria-live="polite"
+    :aria-label="resolvedTitle"
+  >
+    <div v-for="n in props.skeletonCount" :key="n" class="sf-skeleton-mini-card" aria-hidden="true">
+      <div class="sf-shimmer sf-skeleton-mini-avatar" />
+      <div class="sf-shimmer sf-skeleton-line sf-skeleton-line--mini-title" />
+      <div class="sf-shimmer sf-skeleton-line sf-skeleton-line--mini-sub" />
+      <div class="sf-shimmer sf-skeleton-mini-pill" />
     </div>
   </div>
 
@@ -286,6 +303,46 @@ function onActionClick() {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.sf-skeleton-mini-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.sf-skeleton-mini-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sf-skeleton-mini-avatar {
+  width: 84px;
+  height: 84px;
+  border-radius: var(--radius-pill);
+  margin-bottom: var(--space-1);
+}
+
+.sf-skeleton-line--mini-title {
+  width: 64%;
+}
+
+.sf-skeleton-line--mini-sub {
+  width: 48%;
+}
+
+.sf-skeleton-mini-pill {
+  width: 72%;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  margin-top: var(--space-1);
 }
 
 .sf-skeleton-list {

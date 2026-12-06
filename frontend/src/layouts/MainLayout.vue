@@ -10,6 +10,7 @@ const FOCUS_ROUTES = new Set([
   'profile-edit',
   'plan-checkout',
   'chat-room',
+  'user-detail',
 ])
 
 const auth = useAuth()
@@ -17,6 +18,7 @@ const route = useRoute()
 const mainScroll = ref(null)
 
 const isFocusRoute = computed(() => FOCUS_ROUTES.has(String(route.name || '')))
+const isChatRoom = computed(() => String(route.name || '') === 'chat-room')
 const showFooter = computed(() => auth.isAuthed && !isFocusRoute.value)
 
 watch(() => route.path, () => {
@@ -33,7 +35,11 @@ watch(() => route.path, () => {
         'shell-no-footer': !showFooter,
       }"
     >
-      <main ref="mainScroll" class="main-scroll">
+      <main
+        ref="mainScroll"
+        class="main-scroll"
+        :class="{ 'main-scroll--locked': isChatRoom }"
+      >
         <div class="container app-container">
           <router-view />
         </div>
@@ -42,3 +48,14 @@ watch(() => route.path, () => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.main-scroll--locked {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.main-scroll--locked > .app-container {
+  height: 100%;
+}
+</style>

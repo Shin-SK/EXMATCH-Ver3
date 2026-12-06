@@ -11,8 +11,10 @@ import {
   IconRefresh,
 } from '@tabler/icons-vue'
 import { api } from '@/api'
+import { useUser } from '@/stores/useUser'
 
 const route = useRoute()
+const userStore = useUser()
 const status = ref('unknown')
 const checking = ref(false)
 
@@ -50,6 +52,9 @@ async function checkPayment() {
       params: { session_id: sessionId.value },
     })
     status.value = data.status
+    if (data.status === 'paid') {
+      await userStore.fetchMe().catch(() => {})
+    }
   } catch {
     status.value = 'error'
   } finally {

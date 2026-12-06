@@ -9,41 +9,55 @@ import {
   IconInfoCircle,
   IconLoader2,
 } from '@tabler/icons-vue'
-import { extractApiError } from '@/api'
+import { api, extractApiError } from '@/api'
 import { useAuth } from '@/stores/useAuth'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
 
+const initialIdentifier =
+  typeof route.query.email === 'string'
+    ? route.query.email
+    : typeof route.query.username === 'string'
+      ? route.query.username
+      : ''
+
 const form = ref({
-  username: typeof route.query.username === 'string' ? route.query.username : '',
+  identifier: initialIdentifier,
   password: '',
 })
 const showPw = ref(false)
 const sending = ref(false)
 const err = ref('')
-const touched = ref({ username: false, password: false })
+const touched = ref({ identifier: false, password: false })
 
-const usernameError = computed(() =>
-  touched.value.username && !form.value.username ? 'ユーザー名を入力してください。' : '',
+const identifierError = computed(() =>
+  touched.value.identifier && !form.value.identifier
+    ? 'メールアドレスまたはユーザー名を入力してください。'
+    : '',
 )
 const passwordError = computed(() =>
   touched.value.password && !form.value.password ? 'パスワードを入力してください。' : '',
 )
 
 const canSubmit = computed(() =>
-  Boolean(form.value.username && form.value.password) && !sending.value,
+  Boolean(form.value.identifier && form.value.password) && !sending.value,
 )
 
 async function submit() {
-  touched.value.username = true
+  touched.value.identifier = true
   touched.value.password = true
   if (!canSubmit.value || sending.value) return
   err.value = ''
   sending.value = true
   try {
-    await auth.login(form.value.username, form.value.password)
+    const id = form.value.identifier.trim()
+    const payload = id.includes('@')
+      ? { email: id, password: form.value.password }
+      : { username: id, password: form.value.password }
+    const { data } = await api.post('auth/login/', payload)
+    auth.setToken(data.key)
     const n = route.query.next
     const candidate = Array.isArray(n) ? n[0] : n
     const next = typeof candidate === 'string' && /^\/(?![\/\\])/.test(candidate)
@@ -51,7 +65,10 @@ async function submit() {
       : '/search'
     await router.push(next)
   } catch (e) {
-    err.value = extractApiError(e, 'ログインに失敗しました。ユーザー名とパスワードをご確認ください。')
+    err.value = extractApiError(
+      e,
+      'ログインに失敗しました。メールアドレス（またはユーザー名）とパスワードをご確認ください。',
+    )
   } finally {
     sending.value = false
   }
@@ -87,21 +104,22 @@ async function submit() {
 
             <form class="auth-form" novalidate @submit.prevent="submit">
               <div class="auth-field">
-                <label for="login-username" class="auth-label">ユーザー名</label>
+                <label for="login-identifier" class="auth-label">メールアドレス（またはユーザー名）</label>
                 <input
-                  id="login-username"
-                  v-model.trim="form.username"
+                  id="login-identifier"
+                  v-model.trim="form.identifier"
                   type="text"
+                  inputmode="email"
                   class="auth-input"
-                  :class="{ 'is-invalid': Boolean(usernameError) }"
-                  :aria-invalid="Boolean(usernameError)"
+                  :class="{ 'is-invalid': Boolean(identifierError) }"
+                  :aria-invalid="Boolean(identifierError)"
                   autocomplete="username"
-                  placeholder="ユーザー名を入力"
+                  placeholder="example@email.com"
                   autofocus
-                  @blur="touched.username = true"
+                  @blur="touched.identifier = true"
                   @keydown.enter.prevent="submit"
                 />
-                <p v-if="usernameError" class="auth-field-error" role="alert">{{ usernameError }}</p>
+                <p v-if="identifierError" class="auth-field-error" role="alert">{{ identifierError }}</p>
               </div>
 
               <div class="auth-field">

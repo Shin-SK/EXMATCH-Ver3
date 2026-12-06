@@ -229,7 +229,7 @@
  * ═══════════════════════════════════════════════════════════ */
 .chat-room {
   margin-inline: calc(var(--space-4) * -1);
-  margin-bottom: calc(var(--sab) * -1);
+  margin-bottom: 0;
   height: calc(var(--app-h) - var(--safe-top));
   display: flex;
   flex-direction: column;
@@ -347,8 +347,9 @@
 }
 
 .chat-room__inline-error-close {
-  width: 36px;
-  height: 36px;
+  width: var(--tap-min);
+  height: var(--tap-min);
+  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0;
   border-radius: var(--radius-pill);
   color: var(--status-danger);
   display: inline-flex;

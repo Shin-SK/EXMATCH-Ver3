@@ -28,16 +28,16 @@ const loadError = ref('')
 
 const form = ref({
   nickname: '',
-  blood_type: 'A',
+  blood_type: '',
   gender: '',
   sexual_object_pref: '',
   date_of_birth: '',
-  main_area: '渋谷',
+  main_area: '',
   lciq_score: '',
 })
 
-// 誕生日：年/月/日に分けて入力
-const dob = ref({ y: '1995', m: '1', d: '1' })
+// 誕生日：年/月/日に分けて入力（初期未入力時は自動保存しない）
+const dob = ref({ y: '', m: '', d: '' })
 
 watch(
   dob,
@@ -276,7 +276,7 @@ async function finish(destination = '/search') {
       <template v-if="step === 1">
         <div class="ob-intro">
           <h1 class="ob-heading">
-            はじめまして<template v-if="me?.username">、{{ me.username }}さん</template>
+            はじめまして、{{ me?.nickname || 'ゲスト' }}さん
           </h1>
           <p class="ob-lead">まずは表示名と、お探しの対象だけ教えてください。</p>
         </div>
@@ -508,7 +508,7 @@ async function finish(destination = '/search') {
               class="ob-input tabular-nums"
               min="0"
               max="999"
-              placeholder="例：120"
+              placeholder="例：75（0〜100点目安）"
             />
           </div>
 

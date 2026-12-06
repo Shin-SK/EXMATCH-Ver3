@@ -13,9 +13,13 @@ onMounted(() => {
   if (auth.isAuthed) unread.startPolling(8000)
 })
 watch(() => auth.isAuthed, (v) => {
-  v ? unread.startPolling(8000) : unread.stopPolling()
+  if (v) unread.startPolling(8000)
+  else unread.stopPolling()
 })
-onBeforeUnmount(() => unread.stopPolling())
+// フォーカス画面（詳細・チャット・編集）遷移でアンマウントされても認証中はポーリングを無駄にリセットしない
+onBeforeUnmount(() => {
+  if (!auth.isAuthed) unread.stopPolling()
+})
 
 const SEARCH_ROUTES = new Set(['search', 'user-detail'])
 const LIKES_ROUTES = new Set(['likes-hub', 'liked', 'likes-sent', 'matches'])

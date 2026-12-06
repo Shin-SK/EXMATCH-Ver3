@@ -9,7 +9,7 @@ const toList = (d) => (Array.isArray(d) ? d : (d?.results || d?.items || d?.data
 export const UNLOCK_STAGES = Object.freeze({
   LV0: 0, // ライト登録直後（最小情報のみ・すぐ閲覧＆いいね可能）
   LV1: 1, // 基本プロフィール完了
-  LV2: 2, // 本人確認承認済み（写真鮮明化・トーク・プラスプロフィール解放）
+  LV2: 2, // 本人確認承認済み（メッセージ送信解放）
 })
 
 export const IDENTIFY_STATUS = Object.freeze({
@@ -214,7 +214,7 @@ export function getUnlockState(me, verifications = null) {
         key: 'identify_pending',
         label: '本人確認を審査中です',
         title: '本人確認を審査中です',
-        description: '承認が完了すると、鮮明な写真の閲覧とメッセージ送信が自動で解放されます。',
+        description: '承認が完了すると、マッチしたお相手とすぐにメッセージを送れるようになります。',
         ctaLabel: '提出状況を確認する',
         cta_to: '/profile/edit#verification',
         to: '/profile/edit#verification',
@@ -225,7 +225,7 @@ export function getUnlockState(me, verifications = null) {
         key: 'identify_rejected',
         label: '本人確認書類を再提出してください',
         title: '本人確認書類を再提出してください',
-        description: '鮮明な書類画像を再提出いただくと、写真の鮮明表示とトークが解放されます。',
+        description: '鮮明な書類画像を再提出いただき承認されると、お相手とのメッセージ交換が解放されます。',
         ctaLabel: '本人確認書類を再提出する',
         cta_to: '/profile/edit#verification',
         to: '/profile/edit#verification',
@@ -236,7 +236,7 @@ export function getUnlockState(me, verifications = null) {
         key: 'identify',
         label: '本人確認を完了する',
         title: '本人確認を完了する',
-        description: '本人確認を完了すると、鮮明な写真とトーク・プラスプロフィールが解放されます。',
+        description: '公的書類による本人確認を完了すると、マッチしたお相手とのメッセージ交換が解放されます。',
         ctaLabel: '本人確認書類を提出する',
         cta_to: '/profile/edit#verification',
         to: '/profile/edit#verification',
@@ -250,7 +250,7 @@ export function getUnlockState(me, verifications = null) {
   const canLike = typeof serverCaps.can_like === 'boolean' ? serverCaps.can_like : Boolean(me)
   const canMessage = typeof serverCaps.can_message === 'boolean' ? serverCaps.can_message : isVerified
   const canViewClearPhotos =
-    typeof serverCaps.can_view_clear_photos === 'boolean' ? serverCaps.can_view_clear_photos : isVerified
+    typeof serverCaps.can_view_clear_photos === 'boolean' ? serverCaps.can_view_clear_photos : Boolean(me)
   const canViewPlusProfile =
     typeof serverCaps.can_view_plus_profile === 'boolean' ? serverCaps.can_view_plus_profile : isVerified
 
@@ -282,16 +282,14 @@ export function getUnlockState(me, verifications = null) {
 
 /**
  * Determine whether a target user's photo should be rendered blurred.
- * Prefers server-provided `profile.viewer_photo_blurred` when available.
+ * Logged-in members see clear photos by default; blur ONLY when server explicitly
+ * signals `profile.viewer_photo_blurred === true`.
  */
-export function shouldBlurProfilePhoto(profile, viewerMe = null, verifications = null) {
-  if (typeof profile?.viewer_photo_blurred === 'boolean') {
-    return profile.viewer_photo_blurred
-  }
+export function shouldBlurProfilePhoto(profile, viewerMe = null) {
   if (viewerMe?.id != null && profile?.id != null && Number(viewerMe.id) === Number(profile.id)) {
     return false
   }
-  return !resolveIsVerified(viewerMe, verifications)
+  return profile?.viewer_photo_blurred === true
 }
 
 /**

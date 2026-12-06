@@ -102,6 +102,11 @@ api.interceptors.request.use(cfg => {
 // 期限切れでログイン画面へ
 
 let authRedirectInProgress = false
+let unauthorizedHandler = null
+
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = typeof fn === 'function' ? fn : null
+}
 
 api.interceptors.response.use(
   r => r,
@@ -110,9 +115,14 @@ api.interceptors.response.use(
     const sentToken = err.config?.headers?.Authorization
     const currentToken = localStorage.getItem('token')
     if (st === 401 && currentToken && sentToken === `Token ${currentToken}`) {
-      // 失効・不正トークンは即破棄
+      // 失効・不正トークンは即破棄し、未読ポーリングとストアを安全に停止
       localStorage.removeItem('token')
       delete api.defaults.headers.common.Authorization
+      try {
+        unauthorizedHandler?.()
+      } catch {
+        // クリーンアップ例外でログイン遷移を妨げない
+      }
 
       // 今いる場所を next に積んでログインへ
       const here = window.location.pathname + window.location.search

@@ -782,22 +782,19 @@ class LegacyModerationTestCase(TestCase):
         self.target = User.objects.create_user(username="legacy-target")
         self.client.force_login(self.member)
 
-    def test_block_requires_a_post_and_shares_api_state(self):
-        url = f"/block/{self.target.pk}/"
-        self.assertEqual(self.client.get(url).status_code, 405)
-        self.assertFalse(Block.objects.filter(blocker=self.member).exists())
-        self.assertTrue(self.client.post(url).json()["blocked"])
-        api_client = APIClient()
-        api_client.force_authenticate(self.member)
-        response = api_client.post(f"/api/block/{self.target.pk}/toggle/")
-        self.assertFalse(response.json()["blocked"])
-
-    def test_report_rejects_missing_and_invalid_input(self):
-        url = "/reports/create/"
-        self.assertEqual(self.client.post(url).status_code, 400)
-        self.assertEqual(self.client.post(url, {"user_id": self.member.pk, "reason": "abuse"}).status_code, 400)
-        self.assertEqual(self.client.post(url, {"user_id": self.target.pk, "reason": "unknown"}).status_code, 400)
+    def test_legacy_ssr_routes_are_retired_and_root_redirects_to_spa(self):
+        # 旧 SSR ルート（core.urls / contact）は公開面から撤去済みで 404 を返す
+        self.assertEqual(self.client.get(f"/block/{self.target.pk}/").status_code, 404)
+        self.assertEqual(self.client.post(f"/block/{self.target.pk}/").status_code, 404)
+        self.assertEqual(self.client.post("/reports/create/").status_code, 404)
+        self.assertEqual(self.client.get("/user_list/").status_code, 404)
+        self.assertEqual(self.client.get("/contact/").status_code, 404)
+        self.assertFalse(Block.objects.exists())
         self.assertFalse(Report.objects.exists())
+
+        with override_settings(FRONTEND_BASE_URL="https://spa.example.test"):
+            root_res = self.client.get("/")
+        self.assertRedirects(root_res, "https://spa.example.test", fetch_redirect_response=False)
 
 
 # ====================================================================== #
@@ -860,9 +857,13 @@ class VerificationStatusAPITestCase(LocalMediaTestCase):
         response = self.api.get("/api/matches/")
         self.assertEqual(response.status_code, 200)
         payload = response.data["results"][0]["partner"]
-        self.assertNotIn("identify_status", payload)
-        self.assertNotIn("is_verified", payload)
-        self.assertIs(payload["id_doc_verified"], False)
+        for private_key in (
+            "identify_status", "is_verified", "id_doc_verified",
+            "username", "date_of_birth", "plan", "plan_expiry",
+            "lciq_image_url", "latitude", "longitude", "unlock",
+        ):
+            self.assertNotIn(private_key, payload)
+        self.assertEqual(payload["verification_count"], 0)
 
     def test_verified_filter_uses_identify_approval_only(self):
         legacy = User.objects.create_user(username="legacy-flag-only")
@@ -921,10 +922,11 @@ class ProfileDetailCompatTestCase(LocalMediaTestCase):
         self.assertIsNone(data["compat_score"])
         self.assertEqual(data["compat_reasons"], [])
 
-    def test_viewer_photo_blurred_follows_viewer_identity(self):
+    def test_viewer_photo_blurred_is_false_for_authenticated_viewers_by_default(self):
         ProfilePhoto.objects.create(user=self.target, image="profiles/compat.jpg", order=0)
         data = self.api.get(self.url).data
-        self.assertIs(data["viewer_photo_blurred"], True)
+        # ログイン後は鮮明写真を標準公開（未本人確認でも閲覧可）
+        self.assertIs(data["viewer_photo_blurred"], False)
         # 既存キーは維持される
         for key in ("id", "nickname", "photos", "profile_image_url", "lciq_score",
                     "verification_badge", "verification_count", "has_option"):
@@ -943,7 +945,7 @@ class ProfileDetailCompatTestCase(LocalMediaTestCase):
 
     def test_list_carries_viewer_photo_blurred(self):
         rows = self.api.get("/api/profiles/").data["results"]
-        self.assertEqual([row["viewer_photo_blurred"] for row in rows], [True])
+        self.assertEqual([row["viewer_photo_blurred"] for row in rows], [False])
         _approve_identity(self.viewer)
         rows = self.api.get("/api/profiles/").data["results"]
         self.assertEqual([row["viewer_photo_blurred"] for row in rows], [False])
@@ -1021,7 +1023,8 @@ class ProfileListQueryCountTestCase(LocalMediaTestCase):
         self.add_members(6, matched=True)
         large, response = self.count_queries("/api/matches/")
         self.assertEqual(response.data["count"], 8)
-        self.assertTrue(all(row["partner"]["id_doc_verified"] for row in response.data["results"]))
+        self.assertTrue(all(row["partner"]["verification_count"] == 1 for row in response.data["results"]))
+        self.assertTrue(all("date_of_birth" not in row["partner"] for row in response.data["results"]))
         self.assertEqual(small, large)
 
     def test_chat_threads_query_count_is_constant(self):
@@ -1089,7 +1092,7 @@ class LightRegisterTestCase(LocalMediaTestCase):
                 "can_browse": True,
                 "can_like": True,
                 "can_message": False,
-                "can_view_clear_photos": False,
+                "can_view_clear_photos": True,
                 "can_view_plus_profile": False,
             },
         )
@@ -1112,7 +1115,7 @@ class LightRegisterTestCase(LocalMediaTestCase):
         self.assertEqual(profiles_resp.status_code, 200)
         cand_rows = [r for r in profiles_resp.data["results"] if r["id"] == self.candidate.pk]
         self.assertEqual(len(cand_rows), 1)
-        self.assertIs(cand_rows[0]["viewer_photo_blurred"], True)
+        self.assertIs(cand_rows[0]["viewer_photo_blurred"], False)
 
         rec_resp = authed.get("/api/recommendations/")
         self.assertEqual(rec_resp.status_code, 200)
@@ -1198,7 +1201,7 @@ class UnlockLifecycleTestCase(LocalMediaTestCase):
         self.assertIs(me["unlock"]["basic_profile_complete"], False)
         self.assertEqual(me["unlock"]["missing_basic_fields"], ["date_of_birth", "main_area", "bio"])
         self.assertEqual(me["unlock"]["next_step"]["key"], "basic_profile")
-        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], True)
+        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], False)
 
         # Lv1: 基本プロフ完了（date_of_birth, main_area, bio を入力）
         patched = self.api.patch(
@@ -1212,7 +1215,7 @@ class UnlockLifecycleTestCase(LocalMediaTestCase):
         self.assertEqual(patched["unlock"]["identify_status"], "none")
         self.assertEqual(patched["unlock"]["next_step"]["key"], "identify")
         self.assertEqual(patched["unlock"]["next_step"]["cta_to"], "/profile/edit#verification")
-        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], True)
+        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], False)
 
         # 本人確認提出（pending）
         _approve_identity(self.viewer, status=VerificationSubmission.Status.PENDING)
@@ -1220,7 +1223,7 @@ class UnlockLifecycleTestCase(LocalMediaTestCase):
         self.assertEqual(me["unlock"]["stage"], 1)
         self.assertEqual(me["unlock"]["identify_status"], "pending")
         self.assertEqual(me["unlock"]["next_step"]["key"], "identify_pending")
-        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], True)
+        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], False)
 
         # 本人確認差し戻し（rejected）
         _approve_identity(self.viewer, status=VerificationSubmission.Status.REJECTED)
@@ -1228,7 +1231,7 @@ class UnlockLifecycleTestCase(LocalMediaTestCase):
         self.assertEqual(me["unlock"]["stage"], 1)
         self.assertEqual(me["unlock"]["identify_status"], "rejected")
         self.assertEqual(me["unlock"]["next_step"]["key"], "identify_rejected")
-        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], True)
+        self.assertIs(self.api.get(f"/api/profiles/{self.target.pk}/").data["viewer_photo_blurred"], False)
 
         # 本人確認承認（approved）→ Lv2
         _approve_identity(self.viewer, status=VerificationSubmission.Status.APPROVED)
@@ -1275,6 +1278,7 @@ class APIRobustnessTestCase(LocalMediaTestCase):
             {"lciq_min": "-5"},
             {"lciq_max": "1000"},
             {"radius": "-5", "lat": "35.6", "lon": "139.7"},
+            {"radius": "2", "lat": "35.6", "lon": "139.7"},
             {"radius": "nan", "lat": "35.6", "lon": "139.7"},
             {"radius": "inf", "lat": "35.6", "lon": "139.7"},
             {"radius": "10", "lat": "999", "lon": "139.7"},
@@ -1287,9 +1291,13 @@ class APIRobustnessTestCase(LocalMediaTestCase):
             self.assertEqual(res.data.get("code"), "INVALID_PARAM")
             self.assertIn("detail", res.data)
 
-        for bad_page in ("abc", "9999"):
-            res = self.api.get("/api/profiles/", {"page": bad_page})
-            self.assertEqual(res.status_code, 404)
+        self.assertEqual(self.api.get("/api/profiles/", {"page": "abc"}).status_code, 404)
+        # 未本人確認ユーザーは page>3 で 403 BROWSE_LIMIT_UNVERIFIED、本人確認済みなら存在しないページは 404
+        unverified_high = self.api.get("/api/profiles/", {"page": "9999"})
+        self.assertEqual(unverified_high.status_code, 403)
+        self.assertEqual(unverified_high.data.get("code"), "BROWSE_LIMIT_UNVERIFIED")
+        _approve_identity(self.viewer)
+        self.assertEqual(self.api.get("/api/profiles/", {"page": "9999"}).status_code, 404)
 
     def test_profiles_lciq_filter_works(self):
         low = User.objects.create_user(username="lciq-low")
@@ -1478,12 +1486,13 @@ class SecurityHardeningTestCase(LocalMediaTestCase):
 
         self.assertEqual(self.api.get(f"/api/profiles/{self.bob.pk}/").status_code, 404)
         self.assertEqual(self.api.post("/api/like/", {"user_id": self.bob.pk}, format="json").status_code, 404)
-        self.assertEqual(self.api.get(f"/api/chats/{self.bob.pk}/messages/").status_code, 403)
+        # ブロック相手も非存在ユーザーと同一の 404 を返す（ブロック検知オラクル対策）
+        self.assertEqual(self.api.get(f"/api/chats/{self.bob.pk}/messages/").status_code, 404)
         self.assertEqual(
             self.api.post(f"/api/chats/{self.bob.pk}/messages/", {"text": "hi"}, format="json").status_code,
-            403,
+            404,
         )
-        self.assertEqual(self.api.post(f"/api/footprints/{self.bob.pk}/touch/").status_code, 403)
+        self.assertEqual(self.api.post(f"/api/footprints/{self.bob.pk}/touch/").status_code, 404)
         rec_ids = [r["id"] for r in self.api.get("/api/recommendations/").data["items"]]
         self.assertNotIn(self.bob.pk, rec_ids)
 
@@ -1535,6 +1544,10 @@ class SecurityHardeningTestCase(LocalMediaTestCase):
 # 本番準備自動診断コマンド（check_production_readiness）テスト
 # ====================================================================== #
 class ProductionReadinessCommandTestCase(TestCase):
+    def setUp(self):
+        from django.contrib.sites.models import Site
+        Site.objects.update_or_create(pk=1, defaults={"domain": "api.exmatch.jp", "name": "EXMATCH"})
+
     def _safe_settings(self, **overrides):
         base = {
             "DEBUG": False,
@@ -1567,7 +1580,9 @@ class ProductionReadinessCommandTestCase(TestCase):
                 "plus_12m_half": "price_live_p12",
             },
             "EMAIL_BACKEND": "post_office.EmailBackend",
+            "EMAIL_HOST": "smtp.exmatch.jp",
             "DEFAULT_FROM_EMAIL": "EXMATCH <no-reply@exmatch.jp>",
+            "CONTACT_EMAIL": "support@exmatch.jp",
             "ACCOUNT_LOGOUT_ON_GET": False,
             "ACCOUNT_DEFAULT_HTTP_PROTOCOL": "https",
             "SESSION_COOKIE_SECURE": True,
@@ -1646,3 +1661,373 @@ class ProductionReadinessCommandTestCase(TestCase):
             with self.assertRaises(CommandError):
                 call_command("check_production_readiness", stdout=out)
         self.assertIn("[FAIL] (MIGRATIONS)", out.getvalue())
+
+    def test_post_office_without_email_host_and_missing_contact_email_fail(self):
+        out = StringIO()
+        with override_settings(**self._safe_settings(EMAIL_HOST="", CONTACT_EMAIL="")):
+            with self.assertRaises(CommandError):
+                call_command("check_production_readiness", stdout=out)
+        text = out.getvalue()
+        self.assertIn("[FAIL] (EMAIL_HOST)", text)
+        self.assertIn("[FAIL] (CONTACT_EMAIL)", text)
+
+    def test_default_example_site_domain_warns(self):
+        from django.contrib.sites.models import Site
+        Site.objects.update_or_create(pk=1, defaults={"domain": "example.com", "name": "example.com"})
+        out = StringIO()
+        with (
+            override_settings(**self._safe_settings()),
+            patch("core.management.commands.check_production_readiness.MigrationExecutor") as mock_exec,
+            patch(
+                "core.management.commands.check_production_readiness._default_db_engine",
+                return_value="django.db.backends.postgresql",
+            ),
+        ):
+            mock_exec.return_value.migration_plan.return_value = []
+            call_command("check_production_readiness", stdout=out)
+            self.assertIn("[WARN] (SITE)", out.getvalue())
+            with self.assertRaises(CommandError):
+                call_command("check_production_readiness", strict=True, stdout=StringIO())
+
+
+# ====================================================================== #
+# P0 / P1 セキュリティ・プライバシー・管理画面 徹底修正 回帰テスト
+# ====================================================================== #
+class CriticalSecurityFixesTestCase(LocalMediaTestCase):
+    def setUp(self):
+        cache.clear()
+        self.alice = User.objects.create_user(
+            username="p0-alice-secret",
+            email="p0.alice@example.test",
+            password="EXMatch-Password-2026!",
+        )
+        self.bob = User.objects.create_user(
+            username="p0-bob-secret",
+            email="p0.bob@example.test",
+            password="EXMatch-Password-2026!",
+        )
+        self.bob.userprofile.nickname = "ボブ"
+        self.bob.userprofile.date_of_birth = date(1990, 6, 15)
+        self.bob.userprofile.plan = "standard"
+        self.bob.userprofile.plan_expiry = timezone.now() + timedelta(days=30)
+        self.bob.userprofile.latitude = 35.6812
+        self.bob.userprofile.longitude = 139.7671
+        self.bob.userprofile.save()
+
+        self.api = APIClient()
+        self.api.force_authenticate(user=self.alice)
+
+    def _jpeg_with_exif(self):
+        from PIL import Image
+
+        img = Image.new("RGB", (64, 64), color=(120, 40, 200))
+        exif = img.getexif()
+        exif[0x010F] = "SecretCameraMake"
+        exif[0x0110] = "SecretCameraModel"
+        buf = BytesIO()
+        img.save(buf, format="JPEG", exif=exif)
+        return SimpleUploadedFile("camera.png", buf.getvalue(), content_type="image/jpeg")
+
+    def test_p0_1_partner_and_brief_serializers_never_expose_private_fields(self):
+        Match.objects.create(from_user=self.bob, to_user=self.alice, status="like")
+        Match.objects.create(from_user=self.alice, to_user=self.bob, status="like")
+        charlie = User.objects.create_user(username="p0-charlie-secret")
+        Match.objects.create(from_user=self.alice, to_user=charlie, status="matched")
+        Message.objects.create(sender=charlie, receiver=self.alice, text="hello")
+        Block.objects.create(blocker=self.alice, blocked=User.objects.create_user(username="p0-blocked-secret"))
+
+        private_fields = {
+            "username", "date_of_birth", "plan", "plan_expiry",
+            "lciq_image_url", "latitude", "longitude",
+            "id_doc_verified", "identify_status", "is_verified", "unlock",
+        }
+        for url, nested_key in (
+            ("/api/likes/received/", "from_user"),
+            ("/api/likes/sent/", "to_user"),
+            ("/api/matches/", "partner"),
+        ):
+            rows = self.api.get(url).data["results"]
+            self.assertTrue(rows, f"{url} returned empty")
+            nested = rows[0][nested_key]
+            self.assertEqual(private_fields.intersection(nested.keys()), set(), f"Leaked on {url}: {nested.keys()}")
+
+        for url, nested_key in (("/api/chats/", "partner"), ("/api/blocks/", "user")):
+            rows = self.api.get(url).data["results"]
+            self.assertTrue(rows, f"{url} returned empty")
+            self.assertNotIn("username", rows[0][nested_key])
+
+    def test_p0_2_light_register_can_relogin_immediately_and_password_change_revokes_token(self):
+        client = APIClient()
+        reg = client.post(
+            "/api/auth/light-register/",
+            {
+                "nickname": "再ログイン太郎",
+                "email": "relogin@example.test",
+                "password": "EXMatch-Relogin-2026!",
+                "gender": "male",
+                "sexual_object_pref": "female",
+            },
+            format="json",
+        )
+        self.assertEqual(reg.status_code, 201, reg.data)
+        first_token = reg.data["key"]
+
+        # ログアウトしても email + password で即座に再ログインできる
+        client.credentials(HTTP_AUTHORIZATION=f"Token {first_token}")
+        self.assertEqual(client.post("/api/auth/logout/").status_code, 200)
+        client.credentials()
+
+        relogin = client.post(
+            "/api/auth/login/",
+            {"email": "relogin@example.test", "password": "EXMatch-Relogin-2026!"},
+            format="json",
+        )
+        self.assertEqual(relogin.status_code, 200, relogin.data)
+        active_token = relogin.data["key"]
+        self.assertTrue(active_token)
+
+        # パスワード変更で既存 DRF Token が即座に失効する
+        client.credentials(HTTP_AUTHORIZATION=f"Token {active_token}")
+        pw_res = client.post(
+            "/api/auth/password/change/",
+            {"new_password1": "EXMatch-NewPass-2027!", "new_password2": "EXMatch-NewPass-2027!"},
+            format="json",
+        )
+        self.assertEqual(pw_res.status_code, 200, pw_res.data)
+        self.assertEqual(client.get("/api/me/").status_code, 401)
+
+    def test_p0_2_password_reset_confirm_revokes_existing_tokens(self):
+        from allauth.account.forms import default_token_generator
+        from allauth.account.utils import user_pk_to_url_str
+        from rest_framework.authtoken.models import Token
+
+        token, _ = Token.objects.get_or_create(user=self.alice)
+        authed = APIClient()
+        authed.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        self.assertEqual(authed.get("/api/me/").status_code, 200)
+
+        uid = user_pk_to_url_str(self.alice)
+        reset_token = default_token_generator.make_token(self.alice)
+        anon = APIClient()
+        res = anon.post(
+            "/api/auth/password/reset/confirm/",
+            {
+                "uid": uid,
+                "token": reset_token,
+                "new_password1": "EXMatch-Reset-2028!",
+                "new_password2": "EXMatch-Reset-2028!",
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertFalse(Token.objects.filter(user=self.alice).exists())
+        self.assertEqual(authed.get("/api/me/").status_code, 401)
+
+    def test_p0_3_auth_and_cors_settings_hardened(self):
+        from django.conf import settings as django_settings
+        self.assertIs(django_settings.REST_AUTH["SESSION_LOGIN"], False)
+        self.assertIs(django_settings.CORS_ALLOW_CREDENTIALS, False)
+        self.assertEqual(django_settings.ACCOUNT_EMAIL_VERIFICATION, "optional")
+
+    def test_p0_4_deactivate_scrubs_all_pii_and_deletes_storage_files_on_commit(self):
+        # プロフィール写真・LCIQ画像・本人確認書類を用意
+        self.api.post("/api/me/photos/", {"image": self._jpeg_with_exif()}, format="multipart")
+        self.api.post("/api/me/lciq-image/", {"image": self._jpeg_with_exif()}, format="multipart")
+        self.api.post(
+            "/api/verifications/",
+            {"doc_type": "identify", "image": self._jpeg_with_exif()},
+            format="multipart",
+        )
+
+        prof = self.alice.userprofile
+        prof.refresh_from_db()
+        prof.main_area = "東京都 渋谷区"
+        prof.gender = "female"
+        prof.sexual_object_pref = "male"
+        prof.blood_type = "A"
+        prof.lciq_score = 115
+        prof.share_plus_profile = True
+        prof.id_doc_verified = True
+        prof.save()
+
+        photo_names = list(ProfilePhoto.objects.filter(user=self.alice).values_list("image", flat=True))
+        lciq_name = prof.lciq_image.name
+        storage = prof.lciq_image.storage
+        self.assertTrue(photo_names and storage.exists(photo_names[0]))
+        self.assertTrue(lciq_name and storage.exists(lciq_name))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            res = self.api.post("/api/me/deactivate/")
+        self.assertEqual(res.status_code, 200)
+
+        prof.refresh_from_db()
+        self.assertIsNotNone(prof.deleted_at)
+        self.assertEqual(prof.main_area, "")
+        self.assertIsNone(prof.gender)
+        self.assertIsNone(prof.sexual_object_pref)
+        self.assertIsNone(prof.blood_type)
+        self.assertIsNone(prof.lciq_score)
+        self.assertFalse(prof.share_plus_profile)
+        self.assertFalse(prof.id_doc_verified)
+        self.assertFalse(bool(prof.id_doc_image))
+        self.assertFalse(VerificationSubmission.objects.filter(user=self.alice).exists())
+        self.assertFalse(storage.exists(photo_names[0]))
+        self.assertFalse(storage.exists(lciq_name))
+
+    def test_p0_6_profile_and_custom_field_validation_and_coord_rounding(self):
+        # 不正な gender / blood_type / 生年月日（未来・18歳未満・101歳以上）は 400
+        self.assertEqual(self.api.patch("/api/me/", {"gender": "alien"}, format="json").status_code, 400)
+        self.assertEqual(self.api.patch("/api/me/", {"blood_type": "Z"}, format="json").status_code, 400)
+        self.assertEqual(
+            self.api.patch("/api/me/", {"date_of_birth": str(date.today() + timedelta(days=5))}, format="json").status_code,
+            400,
+        )
+        self.assertEqual(
+            self.api.patch("/api/me/", {"date_of_birth": str(date.today().replace(year=date.today().year - 16))}, format="json").status_code,
+            400,
+        )
+        self.assertEqual(
+            self.api.patch("/api/me/", {"date_of_birth": "1900-01-01"}, format="json").status_code,
+            400,
+        )
+
+        # 座標は ~0.05度単位に丸めて保存され、ジオコード失敗時は既存座標を維持する
+        res = self.api.patch("/api/me/", {"latitude": 35.681236, "longitude": 139.767125}, format="json")
+        self.assertEqual(res.status_code, 200)
+        prof = self.alice.userprofile
+        prof.refresh_from_db()
+        self.assertEqual(prof.latitude, 35.7)
+        self.assertEqual(prof.longitude, 139.75)
+
+        with patch("core.api_serializers.geocode_address", return_value=(None, None)):
+            res2 = self.api.patch("/api/me/", {"main_area": "不明な住所"}, format="json")
+        self.assertEqual(res2.status_code, 200)
+        prof.refresh_from_db()
+        self.assertEqual(prof.latitude, 35.7)
+        self.assertEqual(prof.longitude, 139.75)
+
+        # カスタム項目の選択肢チェック（select / checkbox）
+        sel = ProfileField.objects.create(
+            field_key="smoke", field_label="喫煙", field_type="select", field_choices="吸わない\n時々吸う",
+        )
+        chk = ProfileField.objects.create(
+            field_key="hobbies", field_label="趣味", field_type="checkbox", field_choices="旅行\n映画\n読書",
+        )
+        bad_sel = self.api.patch("/api/me/custom-fields/", {sel.field_key: "無効値"}, format="json")
+        self.assertEqual(bad_sel.status_code, 400)
+        self.assertEqual(bad_sel.data.get("code"), "INVALID_CHOICE")
+
+        bad_chk = self.api.patch("/api/me/custom-fields/", {chk.field_key: "旅行,不正"}, format="json")
+        self.assertEqual(bad_chk.status_code, 400)
+        self.assertEqual(bad_chk.data.get("code"), "INVALID_CHOICE")
+
+        ok = self.api.patch("/api/me/custom-fields/", {sel.field_key: "吸わない", chk.field_key: "旅行,読書"}, format="json")
+        self.assertEqual(ok.status_code, 200)
+
+    def test_p1_6_public_image_uploads_strip_exif_and_replace_deletes_old_lciq(self):
+        from PIL import Image
+
+        res = self.api.post("/api/me/photos/", {"image": self._jpeg_with_exif()}, format="multipart")
+        self.assertEqual(res.status_code, 201)
+        photo = ProfilePhoto.objects.get(pk=res.data["id"])
+        self.assertTrue(photo.image.name.endswith(".jpg"))
+        with photo.image.open("rb") as fh:
+            with Image.open(fh) as stored:
+                self.assertEqual(len(stored.getexif()), 0)
+
+        # LCIQ画像の差し替え時に旧ファイルが on_commit で削除される
+        r1 = self.api.post("/api/me/lciq-image/", {"image": self._jpeg_with_exif()}, format="multipart")
+        self.assertEqual(r1.status_code, 201)
+        self.alice.userprofile.refresh_from_db()
+        old_name = self.alice.userprofile.lciq_image.name
+        storage = self.alice.userprofile.lciq_image.storage
+        self.assertTrue(storage.exists(old_name))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            r2 = self.api.post("/api/me/lciq-image/", {"image": self._jpeg_with_exif()}, format="multipart")
+        self.assertEqual(r2.status_code, 201)
+        self.alice.userprofile.refresh_from_db()
+        new_name = self.alice.userprofile.lciq_image.name
+        self.assertNotEqual(old_name, new_name)
+        self.assertFalse(storage.exists(old_name))
+        self.assertTrue(storage.exists(new_name))
+
+    def test_p1_7_unverified_browse_limit_and_recommendations_exclude_plus_fields(self):
+        # 未本人確認は page=4 で 403 BROWSE_LIMIT_UNVERIFIED
+        res4 = self.api.get("/api/profiles/", {"page": "4"})
+        self.assertEqual(res4.status_code, 403)
+        self.assertEqual(res4.data.get("code"), "BROWSE_LIMIT_UNVERIFIED")
+
+        # 本人確認済みなら page=4 の制限なし（結果0件で404は正常）
+        _approve_identity(self.alice)
+        self.assertEqual(self.api.get("/api/profiles/", {"page": "4"}).status_code, 404)
+
+        # plus カテゴリの項目は MatchingRule があっても compat_reasons に漏洩しない
+        plus_field = ProfileField.objects.create(
+            field_key="secret_plus", field_label="秘密プラス項目", field_type="text", category="plus",
+        )
+        MatchingRule.objects.create(
+            ruleset=_make_ruleset(), field=plus_field, mode="bonus", weight=50,
+            desired_value="secret", match_type="eq",
+        )
+        ProfileFieldValue.objects.create(
+            user_profile=self.bob.userprofile, field=plus_field, value="secret",
+        )
+        items = self.api.get("/api/recommendations/").data["items"]
+        bob_row = next(r for r in items if r["id"] == self.bob.pk)
+        self.assertEqual(bob_row["compat_reasons"], [])
+        self.assertEqual(bob_row["compat_score"], 0)
+
+    def test_p0_7_and_p1_11_admin_save_model_and_verification_bulk_actions(self):
+        from django.contrib import admin
+        from django.contrib.messages.storage.fallback import FallbackStorage
+        from django.test import RequestFactory
+        from import_export.admin import ImportExportModelAdmin
+        from core.admin import UserProfileAdmin, VerificationSubmissionAdmin
+
+        # VerificationSubmissionAdmin は CSV import/export 不可
+        self.assertFalse(issubclass(VerificationSubmissionAdmin, ImportExportModelAdmin))
+
+        # UserProfileAdmin.save_model は main_area 未変更なら既存座標を消さない
+        reviewer = User.objects.create_superuser(username="admin-rev", email="rev@example.test", password="pw")
+        rf = RequestFactory()
+        req = rf.post("/admin/")
+        req.user = reviewer
+        setattr(req, "session", {})
+        setattr(req, "_messages", FallbackStorage(req))
+
+        prof = self.bob.userprofile
+        prof.main_area = "東京都 港区"
+        prof.latitude = 35.65
+        prof.longitude = 139.75
+        prof.save()
+
+        class _DummyForm:
+            def __init__(self, changed):
+                self.changed_data = changed
+
+        up_admin = UserProfileAdmin(UserProfile, admin.site)
+        with patch("core.admin.geocode_address", return_value=(None, None)) as mock_geo:
+            up_admin.save_model(req, prof, _DummyForm([]), change=True)
+        mock_geo.assert_not_called()
+        prof.refresh_from_db()
+        self.assertEqual((prof.latitude, prof.longitude), (35.65, 139.75))
+
+        # VerificationSubmissionAdmin の一括承認アクションが reviewer/reviewed_at と通知を更新する
+        sub = VerificationSubmission.objects.create(user=self.bob, doc_type="identify")
+        VerificationDocument.objects.create(submission=sub, image=b"\xff\xd8\xff\xe0dummy")
+        vs_admin = VerificationSubmissionAdmin(VerificationSubmission, admin.site)
+        with patch("notifications.signals.send_notification_email"):
+            vs_admin.approve_selected(req, VerificationSubmission.objects.filter(pk=sub.pk))
+        sub.refresh_from_db()
+        self.assertEqual(sub.status, VerificationSubmission.Status.APPROVED)
+        self.assertEqual(sub.reviewer, reviewer)
+        self.assertIsNotNone(sub.reviewed_at)
+
+        # inline=1 で Content-Disposition: inline を返す
+        inline_req = rf.get(f"/admin/core/verificationsubmission/{sub.pk}/document/?inline=1")
+        inline_req.user = reviewer
+        dl_res = vs_admin.download_document(inline_req, sub.pk)
+        self.assertEqual(dl_res.status_code, 200)
+        self.assertIn("inline", dl_res["Content-Disposition"])
+        self.assertEqual(dl_res["X-Content-Type-Options"], "nosniff")

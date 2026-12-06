@@ -292,10 +292,15 @@ async function doSend() {
       unlockOpen.value = true
       return
     }
-    if (idx >= 0) {
+    if (e?.status === 403) sendDenial.value = code
+    if (!sendDenial.value && !text.value.trim()) {
+      // NGワードや通信失敗で送信できなかった長文本文を入力欄へ復元
+      if (idx >= 0) msgs.value.splice(idx, 1)
+      text.value = body
+      nextTick().then(resizeComposer)
+    } else if (idx >= 0) {
       msgs.value[idx] = { ...msgs.value[idx], pending: false, failed: true }
     }
-    if (e?.status === 403) sendDenial.value = code
     err.value = ERR_MAP[code] || e?.message || '送信に失敗しました'
     console.error('[ChatRoom:send]', code || e)
   } finally {

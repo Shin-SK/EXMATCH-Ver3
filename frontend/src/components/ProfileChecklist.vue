@@ -73,12 +73,34 @@ const singleStatus = computed(() => {
 
 const singleDone = computed(() => singleStatus.value === IDENTIFY_STATUS.APPROVED)
 
-const isGold = computed(
-  () =>
-    props.me?.trust_tier === 'gold' ||
-    props.me?.unlock?.trust_tier === 'gold' ||
-    (unlock.value.basicProfileComplete && lciqDone.value && isVerified.value && singleDone.value),
-)
+const currentTrustTier = computed(() => {
+  const apiTier = props.me?.trust_tier || props.me?.unlock?.trust_tier
+  if (apiTier === 'gold' || apiTier === 'coral' || apiTier === 'navy' || apiTier === 'none') {
+    return apiTier
+  }
+  if (unlock.value.basicProfileComplete && lciqDone.value && isVerified.value && singleDone.value) {
+    return 'gold'
+  }
+  if (unlock.value.basicProfileComplete && lciqDone.value && isVerified.value) {
+    return 'coral'
+  }
+  if (unlock.value.basicProfileComplete) {
+    return 'navy'
+  }
+  return 'none'
+})
+
+const isGold = computed(() => currentTrustTier.value === 'gold')
+
+const trustSteps = computed(() => {
+  const tierOrder = { none: 0, navy: 1, coral: 2, gold: 3 }
+  const current = tierOrder[currentTrustTier.value] || 0
+  return [
+    { key: 'navy', label: '基本プロフ', ring: 'ネイビー', done: current >= 1, active: current === 0 },
+    { key: 'coral', label: 'LCIQ・本人確認', ring: 'コーラル', done: current >= 2, active: current === 1 },
+    { key: 'gold', label: '独身証明', ring: 'ゴールド', done: current >= 3, active: current === 2 },
+  ]
+})
 
 const isStandard = computed(() => {
   const p = props.me?.plan
@@ -100,10 +122,10 @@ const verifyTaskMeta = computed(() => {
   if (isVerified.value || identifyStatus.value === IDENTIFY_STATUS.APPROVED) {
     return {
       title: '本人確認を済ませる',
-      sub: '承認済み（コーラルリング解放）',
+      sub: '承認済み（コーラルリング条件クリア）',
       statusLabel: '承認済み',
       statusTone: 'success',
-      detail: '本人確認が承認されています。鮮明な写真の閲覧やトークをご利用いただけます。',
+      detail: '本人確認が承認されています。マッチしたお相手とトークをご利用いただけます。',
       ctaLabel: '提出状況を見る',
       actionable: false,
       icon: IconShieldCheck,
@@ -112,10 +134,10 @@ const verifyTaskMeta = computed(() => {
   if (identifyStatus.value === IDENTIFY_STATUS.PENDING) {
     return {
       title: '本人確認を審査中です',
-      sub: '承認後に写真・トークが自動で解放されます',
+      sub: '承認後にトーク機能が自動で解放されます',
       statusLabel: '審査中',
       statusTone: 'warning',
-      detail: '提出いただいた本人確認書類を確認しています。承認が完了すると、鮮明な写真とトークが自動で解放されます。',
+      detail: '提出いただいた本人確認書類を確認しています。承認が完了すると、メッセージ送信が自動で解放されます。',
       ctaLabel: '提出状況を確認する',
       actionable: false,
       icon: IconClock,
@@ -127,7 +149,7 @@ const verifyTaskMeta = computed(() => {
       sub: '書類の再提出が必要です',
       statusLabel: '再提出',
       statusTone: 'danger',
-      detail: '鮮明な書類画像を再提出いただくと、お相手の鮮明な写真やトークが解放されます。',
+      detail: '鮮明な書類画像を再提出いただくと、トーク機能とコーラルリングが解放されます。',
       ctaLabel: '本人確認書類を再提出する',
       actionable: true,
       icon: IconShieldCheck,
@@ -135,10 +157,10 @@ const verifyTaskMeta = computed(() => {
   }
   return {
     title: '本人確認を済ませる',
-    sub: '鮮明な写真・トーク解放＆コーラルリングへ',
+    sub: 'トーク解放＆コーラルリングへ',
     statusLabel: '',
     statusTone: '',
-    detail: '本人確認を完了すると、お相手の鮮明な写真やマッチ後のメッセージ送信が解放されます。',
+    detail: '本人確認を完了すると、マッチ後のメッセージ送信が解放され、お相手への安心感が高まります。',
     ctaLabel: '本人確認書類を提出する',
     actionable: true,
     icon: IconShieldCheck,
@@ -212,7 +234,7 @@ const tasks = computed(() => [
       ? `未入力の基本項目（${missingBasicLabels.value.join('・')}）を入力すると、おすすめ命中率と信頼度が上がります。`
       : `あと ${missingTotal.value} 項目で完成です。プロフィールが充実しているほど、価値観の合うお相手と出会いやすくなります。`,
     ctaLabel: '基本プロフィールを入力する',
-    to: { name: 'profile-edit' },
+    to: { name: 'profile-edit', query: { tab: 'basic' } },
     useUnlockSheet: false,
   },
   {
@@ -240,9 +262,9 @@ const tasks = computed(() => [
     actionable: verifyTaskMeta.value.actionable,
     detail: verifyTaskMeta.value.detail,
     ctaLabel: verifyTaskMeta.value.ctaLabel,
-    to: { name: 'profile-edit', hash: '#verification' },
+    to: { name: 'profile-edit', query: { tab: 'verify' }, hash: '#verification' },
     useUnlockSheet: true,
-    unlockFeature: 'general',
+    unlockFeature: 'message',
   },
   {
     key: 'single',
@@ -255,22 +277,22 @@ const tasks = computed(() => [
     actionable: singleTaskMeta.value.actionable,
     detail: singleTaskMeta.value.detail,
     ctaLabel: singleTaskMeta.value.ctaLabel,
-    to: { name: 'profile-edit', hash: '#verification' },
+    to: { name: 'profile-edit', query: { tab: 'verify' }, hash: '#verification' },
     useUnlockSheet: false,
   },
   {
     key: 'plus',
     icon: IconHeartPlus,
     title: 'プラスプロフィールを書く',
-    sub: plusFilled.value ? '入力済み' : '任意：価値観・結婚観を伝える',
+    sub: plusFilled.value ? '入力済み' : '任意：価値観・結婚観を伝える（入力無料）',
     statusLabel: '',
     statusTone: '',
     optional: true,
     done: plusFilled.value,
     actionable: !plusFilled.value,
-    detail: '「違った」と言いにくい結婚観や価値観を事前に共有でき、本当に合うお相手と出会いやすくなります。',
+    detail: '「違った」と言いにくい結婚観や価値観を事前に共有でき、本当に合うお相手と出会いやすくなります。自分の入力・公開設定は無料です。',
     ctaLabel: 'プラスプロフィールを入力する',
-    to: { name: 'profile-edit' },
+    to: { name: 'profile-edit', query: { tab: 'plus' } },
     useUnlockSheet: false,
   },
   {
@@ -283,7 +305,7 @@ const tasks = computed(() => [
     optional: true,
     done: isStandard.value,
     actionable: !isStandard.value,
-    detail: '本人確認の承認後、マッチしたお相手に2通目以降のメッセージを送ってやり取りを深められます。',
+    detail: '本人確認の承認後、マッチしたお相手に2通目以降のメッセージを送ってやり取りを深められます。自動更新なしの買い切りプランです。',
     ctaLabel: 'プランを見る',
     to: { name: 'plan-checkout' },
     useUnlockSheet: false,
@@ -315,7 +337,7 @@ const nextActionTask = computed(() => {
 })
 
 const progressHeading = computed(() => {
-  if (isAllDone.value) return 'プロフィール・信頼設定はすべて完了しています'
+  if (isAllDone.value) return 'ゴールド達成・すべての設定が完了しています'
   if (isGold.value && coreRemainingCount.value === 0) {
     return optionalRemainingCount.value > 0
       ? `ゴールド達成済み（任意項目 あと${optionalRemainingCount.value}件）`
@@ -323,9 +345,16 @@ const progressHeading = computed(() => {
   }
   if (isGold.value) return `ゴールド達成済み（残り${remainingCount.value}件）`
   if (!isVerified.value && identifyStatus.value === IDENTIFY_STATUS.PENDING) {
-    return `本人確認を審査中（残り${remainingCount.value}ステップ）`
+    return `本人確認を審査中（ゴールドまで残り${coreRemainingCount.value}ステップ）`
   }
-  return `あと${remainingCount.value}ステップで信頼度・体験を充実`
+  return `ゴールド達成まで あと${coreRemainingCount.value}ステップ`
+})
+
+const progressHint = computed(() => {
+  const serverHint = props.me?.unlock?.trust_next_hint
+  if (serverHint) return serverHint
+  if (isGold.value) return 'すべての信頼ステップを完了しています。お相手に最高の安心感が伝わります。'
+  return '入力・提出するほどおすすめ命中率と信頼度が上がり、アイコンのリングが育ちます。'
 })
 
 const progressBarStyle = computed(() => ({ width: `${percent.value}%` }))
@@ -334,7 +363,7 @@ const expanded = ref(false)
 const detailSheetOpen = ref(false)
 const selectedTask = ref(null)
 const unlockSheetOpen = ref(false)
-const unlockFeature = ref('general')
+const unlockFeature = ref('message')
 
 function toggleExpanded() {
   expanded.value = !expanded.value
@@ -343,7 +372,7 @@ function toggleExpanded() {
 function openTaskDetail(task) {
   if (task.done) return
   if (task.useUnlockSheet) {
-    unlockFeature.value = task.unlockFeature || 'general'
+    unlockFeature.value = task.unlockFeature || 'message'
     unlockSheetOpen.value = true
     return
   }
@@ -355,7 +384,7 @@ function handleNextCta() {
   const task = nextActionTask.value
   if (!task) return
   if (task.useUnlockSheet && identifyStatus.value === IDENTIFY_STATUS.PENDING) {
-    unlockFeature.value = task.unlockFeature || 'general'
+    unlockFeature.value = task.unlockFeature || 'message'
     unlockSheetOpen.value = true
     return
   }
@@ -370,8 +399,15 @@ function goSelectedTask() {
 </script>
 
 <template>
-  <section class="pc-card" :class="{ 'is-complete': isAllDone }" aria-label="プロフィール進捗">
-    <!-- 100% 完了時：静かで控えめな完了ステート -->
+  <section
+    class="pc-card"
+    :class="{
+      'is-complete': isAllDone,
+      'is-gold': isGold,
+    }"
+    aria-label="信頼リングとステップ進捗"
+  >
+    <!-- 100% 完了時：静かで控えめな1行ステート -->
     <template v-if="isAllDone">
       <button
         type="button"
@@ -392,7 +428,7 @@ function goSelectedTask() {
       </button>
     </template>
 
-    <!-- 未完了時：コンパクト進捗バー（8px）＋ 明確な次アクションCTA 1つ -->
+    <!-- 統合カード：信頼リング3段階ロードマップ ＋ 8px進捗バー ＋ 次アクションCTA 1つ -->
     <template v-else>
       <div class="pc-head">
         <div class="pc-head-main">
@@ -430,13 +466,31 @@ function goSelectedTask() {
         </button>
       </div>
 
+      <p class="pc-hint">{{ progressHint }}</p>
+
+      <!-- 3段階リング成長ロードマップ -->
+      <ol class="pc-roadmap" aria-label="ゴールド達成までのステップ">
+        <li
+          v-for="step in trustSteps"
+          :key="step.key"
+          class="pc-roadmap-step"
+          :class="[`is-${step.key}`, { 'is-done': step.done, 'is-active': step.active }]"
+        >
+          <span class="pc-roadmap-dot" aria-hidden="true">
+            <IconCheck v-if="step.done" :size="12" :stroke-width="2.5" />
+            <IconAward v-else-if="step.key === 'gold'" :size="12" :stroke-width="2" />
+          </span>
+          <span class="pc-roadmap-label">{{ step.label }}</span>
+          <span class="pc-roadmap-ring">{{ step.ring }}</span>
+        </li>
+      </ol>
+
       <!-- 単一の次アクションCTA -->
       <div v-if="nextActionTask" class="pc-next">
-        <p class="pc-next-sub">{{ nextActionTask.sub }}</p>
         <button
           type="button"
           class="pc-next-cta"
-          :class="{ 'is-tonal': !nextActionTask.actionable }"
+          :class="{ 'is-tonal': !nextActionTask.actionable || Boolean(nextActionTask.optional) }"
           @click="handleNextCta"
         >
           <span>{{ nextActionTask.ctaLabel }}</span>
@@ -542,6 +596,10 @@ function goSelectedTask() {
   gap: var(--space-3);
 }
 
+.pc-card.is-gold {
+  border-color: var(--trust-gold-border);
+}
+
 .pc-card.is-complete {
   padding: var(--space-2) var(--space-3);
   gap: var(--space-2);
@@ -581,7 +639,7 @@ function goSelectedTask() {
   color: var(--text-muted);
 }
 
-/* ── 進捗ヘッダー＋6〜8pxバー ── */
+/* ── 進捗ヘッダー＋8pxバー ── */
 .pc-head {
   display: flex;
   align-items: center;
@@ -637,6 +695,95 @@ function goSelectedTask() {
   background: var(--trust-gold-ring);
 }
 
+.pc-hint {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+/* ── 3段階リング成長ロードマップ ── */
+.pc-roadmap {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-3) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.pc-roadmap-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+}
+
+.pc-roadmap-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 2px solid var(--trust-none-ring);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.pc-roadmap-step.is-navy.is-done .pc-roadmap-dot,
+.pc-roadmap-step.is-navy.is-active .pc-roadmap-dot {
+  border-color: var(--trust-navy-ring);
+}
+
+.pc-roadmap-step.is-navy.is-done .pc-roadmap-dot {
+  background: var(--trust-navy-ring);
+  color: var(--text-inverse);
+}
+
+.pc-roadmap-step.is-coral.is-done .pc-roadmap-dot,
+.pc-roadmap-step.is-coral.is-active .pc-roadmap-dot {
+  border-color: var(--brand-accent-strong);
+}
+
+.pc-roadmap-step.is-coral.is-done .pc-roadmap-dot {
+  background: var(--brand-accent-strong);
+  color: var(--text-inverse);
+}
+
+.pc-roadmap-step.is-gold .pc-roadmap-dot {
+  border-color: var(--trust-gold-border);
+  color: var(--trust-gold-text);
+}
+
+.pc-roadmap-step.is-gold.is-done .pc-roadmap-dot {
+  background: var(--trust-gold-ring);
+  border-color: var(--trust-gold-solid);
+  color: var(--trust-gold-text);
+}
+
+.pc-roadmap-label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.pc-roadmap-ring {
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  color: var(--text-muted);
+}
+
+.pc-roadmap-step.is-gold .pc-roadmap-ring {
+  color: var(--trust-gold-text);
+  font-weight: 600;
+}
+
 .pc-toggle-btn {
   width: var(--tap-min);
   height: var(--tap-min);
@@ -670,14 +817,6 @@ function goSelectedTask() {
 .pc-next {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-}
-
-.pc-next-sub {
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  color: var(--text-secondary);
 }
 
 .pc-next-cta {

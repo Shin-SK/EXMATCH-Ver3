@@ -19,6 +19,7 @@ import {
   IconUserCheck,
   IconUserX,
 } from '@tabler/icons-vue'
+import Avatar from '@/components/Avatar.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
 import ConfirmSheet from '@/components/ConfirmSheet.vue'
 import ProfileCard from '@/components/ProfileCard.vue'
@@ -34,6 +35,7 @@ import {
   touchFootprint,
 } from '@/api'
 import { useUser } from '@/stores/useUser'
+import { pickUser } from '@/utils/pickAvatar'
 import { useUnlockState } from '@/utils/unlockStage'
 
 const route = useRoute()
@@ -59,7 +61,8 @@ const actionsSheetOpen = ref(false)
 const reportSheetOpen = ref(false)
 const blockConfirmOpen = ref(false)
 const unlockSheetOpen = ref(false)
-const unlockFeature = ref('photo')
+const unlockFeature = ref('message')
+const matchSheetOpen = ref(false)
 
 const noticeSheet = reactive({
   open: false,
@@ -199,7 +202,7 @@ const plusProfileItems = computed(() =>
 )
 
 const showLockedPlusProfile = computed(
-  () => !isSelf.value && !unlockState.value.isVerified && plusProfileItems.value.length === 0,
+  () => !isSelf.value && plusProfileItems.value.length === 0,
 )
 
 /* ── API 取得 ── */
@@ -259,11 +262,7 @@ async function doLike() {
     const r = await likeUser(uid.value)
     if (r?.matched) {
       isMatched.value = true
-      if (unlockState.value.capabilities.sendMessage) {
-        router.push(`/chats/${uid.value}`)
-      } else {
-        openUnlock('message')
-      }
+      matchSheetOpen.value = true
     } else {
       isLiked.value = true
     }
@@ -272,6 +271,11 @@ async function doLike() {
   } finally {
     sendingLike.value = false
   }
+}
+
+function goChatFromMatchSheet() {
+  matchSheetOpen.value = false
+  toChat()
 }
 
 function toChat() {
@@ -489,7 +493,7 @@ watch(
           <h2 id="pd-plus-lock-heading" class="pd-card__title">プラスプロフィール</h2>
           <span class="pd-plus-locked__badge">
             <IconLock :size="14" :stroke-width="2" aria-hidden="true" />
-            本人確認で解放
+            条件達成で閲覧可
           </span>
         </div>
 
@@ -505,16 +509,24 @@ watch(
         </div>
 
         <p class="pd-plus-locked__copy">
-          本人確認を完了すると、価値観や結婚観などのプラスプロフィールを閲覧できます。
+          双方の本人確認・マッチ成立・お相手の公開同意・プラスプロフィールオプションのすべてが揃うと、結婚観や価値観などのプラスプロフィールを閲覧できます。
         </p>
-        <button type="button" class="pd-soft-btn" @click="openUnlock('plus')">
+        <router-link
+          v-if="unlockState.isVerified"
+          to="/plan/checkout"
+          class="pd-soft-btn"
+        >
+          <IconSparkles :size="16" :stroke-width="1.75" aria-hidden="true" />
+          <span>プラスオプションを確認する</span>
+        </router-link>
+        <button v-else type="button" class="pd-soft-btn" @click="openUnlock('plus')">
           <IconLock :size="16" :stroke-width="1.75" aria-hidden="true" />
           <span>解放条件を見る</span>
         </button>
       </section>
     </template>
 
-    <!-- 下部固定アクションバー（430pxシェル幅拘束・FooterNav直上に配置） -->
+    <!-- 下部固定アクションバー（430pxシェル幅拘束・単一主役CTA） -->
     <div v-if="!loading && !err && prof && !isSelf" class="pd-action-bar">
       <div class="pd-action-bar__inner">
         <button
@@ -543,16 +555,6 @@ watch(
           <IconLoader2 v-if="sendingLike" :size="20" :stroke-width="2" class="pd-spin" aria-hidden="true" />
           <IconHeart v-else :size="20" :stroke-width="1.75" aria-hidden="true" />
           <span>{{ sendingLike ? '送信中…' : 'いいね！' }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="pd-more-btn"
-          aria-label="通報・ブロックなどの操作"
-          aria-haspopup="dialog"
-          @click="actionsSheetOpen = true"
-        >
-          <IconDots :size="20" :stroke-width="1.75" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -631,6 +633,43 @@ watch(
       :close-on-confirm="false"
       @confirm="confirmToggleBlock"
     />
+
+    <!-- マッチ成立祝福シート -->
+    <BottomSheet
+      v-model="matchSheetOpen"
+      aria-label="マッチ成立"
+      elevated
+    >
+      <div v-if="prof" class="match-celebrate">
+        <div class="match-celebrate__avatar-wrap">
+          <Avatar
+            :src="pickUser(prof)"
+            :alt="`${prof.nickname || 'お相手'}さんの写真`"
+            :size="80"
+            :trust-tier="trustTier"
+          />
+          <span class="match-celebrate__heart" aria-hidden="true">
+            <IconHeart :size="16" :stroke-width="2" />
+          </span>
+        </div>
+        <span class="match-celebrate__eyebrow">MATCHED</span>
+        <h2 class="match-celebrate__title">
+          {{ prof.nickname || 'お相手' }}さんとマッチしました！
+        </h2>
+        <p class="match-celebrate__desc">
+          お互いの「いいね」が実りました。最初の一言で会話のきっかけを作ってみましょう。
+        </p>
+        <div class="match-celebrate__actions">
+          <button type="button" class="match-celebrate__cta" @click="goChatFromMatchSheet">
+            <IconMessageCircle :size="18" :stroke-width="1.8" aria-hidden="true" />
+            <span>メッセージを送る</span>
+          </button>
+          <button type="button" class="match-celebrate__later" @click="matchSheetOpen = false">
+            あとで
+          </button>
+        </div>
+      </div>
+    </BottomSheet>
 
     <!-- 段階的解放シート -->
     <UnlockSheet v-model="unlockSheetOpen" :feature="unlockFeature" />

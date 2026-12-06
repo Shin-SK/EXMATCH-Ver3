@@ -6,9 +6,9 @@ import {
   IconArrowLeft,
   IconCheck,
   IconChevronDown,
+  IconChevronRight,
   IconCircleCheckFilled,
   IconLoader2,
-  IconLock,
 } from '@tabler/icons-vue'
 import { fetchProfileFields, fetchMyCustomFields, updateMyCustomFields } from '@/api'
 import StateFeedback from '@/components/StateFeedback.vue'
@@ -108,8 +108,8 @@ function goBack() {
   }
 }
 
-function goToCheckout() {
-  router.push('/plan/checkout')
+function goToPlusProfile() {
+  router.push({ name: 'profile-edit', query: { tab: 'plus' } })
 }
 
 async function onSelect(fieldKey) {
@@ -291,21 +291,26 @@ async function onSelect(fieldKey) {
           </section>
         </div>
 
-        <!-- plusカテゴリ（ロック表示） -->
+        <!-- plusカテゴリ（自分の入力・公開設定は無料） -->
         <template v-if="plusFields.length">
-          <p class="q-section-label">プラスプロフィール項目</p>
+          <div class="ob-intro">
+            <p class="q-section-label">プラスプロフィール項目</p>
+            <p class="ob-hint">
+              ご自身の入力・公開設定は無料です。お相手のプラスプロフィール閲覧には、双方の本人確認・マッチ成立・相手の公開同意・プラスプロフィールオプションが必要です。
+            </p>
+          </div>
           <div class="q-list">
             <button
               v-for="f in plusFields"
               :key="f.field_key"
               type="button"
               class="q-locked-item"
-              @click="goToCheckout"
+              @click="goToPlusProfile"
             >
               <span class="q-locked-item__label">{{ f.field_label }}</span>
               <span class="q-locked-item__pill">
-                <IconLock :size="14" :stroke-width="1.75" aria-hidden="true" />
-                <span>有料プランで解放</span>
+                <span>無料で入力・設定</span>
+                <IconChevronRight :size="14" :stroke-width="2" aria-hidden="true" />
               </span>
             </button>
           </div>

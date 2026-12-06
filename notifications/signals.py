@@ -13,6 +13,13 @@ from notifications.utils import send_notification_email
 
 
 
+def _display_name(user) -> str:
+	"""通知文面用の表示名（ログインID/username は露出させない）。"""
+	prof = getattr(user, "userprofile", None)
+	nickname = (getattr(prof, "nickname", "") or "").strip() if prof else ""
+	return nickname or "会員"
+
+
 # 1) いいね！を受け取った通知
 @receiver(post_save, sender=Match)
 def notify_like(sender, instance, created, **kwargs):
@@ -23,7 +30,7 @@ def notify_like(sender, instance, created, **kwargs):
 		user=instance.to_user,
 		target=instance,
 		verb="like",
-		text=f"{instance.from_user.username} さんから いいね！",
+		text=f"{_display_name(instance.from_user)} さんから いいね！",
 	)
 
 	send_notification_email(
@@ -64,7 +71,7 @@ def notify_match(sender, instance, created, **kwargs):
 			content_type=ct,
 			object_id=instance.id,
 			verb="match",
-			text=f"{other.userprofile.nickname or other.username} さんとマッチしました！",
+			text=f"{_display_name(other)} さんとマッチしました！",
 		)
 
 		send_notification_email(
@@ -90,7 +97,7 @@ def notify_message(sender, instance, created, **kwargs):
 		user=instance.receiver,
 		target=instance,
 		verb="message",
-		text=f"{instance.sender.username} さんから新しいメッセージ",
+		text=f"{_display_name(instance.sender)} さんから新しいメッセージ",
 	)
 
 	send_notification_email(

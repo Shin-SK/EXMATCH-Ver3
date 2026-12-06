@@ -53,8 +53,8 @@ const DOCS = [
     label: '身分証明書',
     badge: '必須',
     badgeTone: 'required',
-    roleSummary: '写真鮮明化・トーク解放（必須）',
-    hint: '運転免許証・マイナンバーカード・パスポート等',
+    roleSummary: 'トーク解放・信頼証明（必須）',
+    hint: '運転免許証・マイナンバーカード（表面のみ）・パスポート等',
   },
   {
     key: 'single',
@@ -106,7 +106,7 @@ const TRUST_TIER_META = {
     cls: 'pe-trust-card--navy',
   },
   none: {
-    name: 'スタンダード',
+    name: 'スタートランク',
     subtitle: '基本プロフィール入力中',
     cls: 'pe-trust-card--none',
   },
@@ -427,6 +427,7 @@ function onVisibilityChange() {
 onMounted(() => document.addEventListener('visibilitychange', onVisibilityChange))
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange)
+  cancelTouchHold()
   clearVerifyPreview()
 })
 onActivated(refreshVerificationsQuietly)
@@ -583,22 +584,72 @@ function onDragEnd() {
 }
 
 let touchStartIdx = null
-function onTouchStart(idx) {
-  touchStartIdx = idx
-  dragging.value = idx
+let touchStartX = 0
+let touchStartY = 0
+let touchHoldTimer = null
+let touchDragActive = false
+
+function cancelTouchHold() {
+  if (touchHoldTimer) {
+    clearTimeout(touchHoldTimer)
+    touchHoldTimer = null
+  }
 }
-function onTouchMove(e) {
-  const touch = e.touches[0]
+
+function onTouchStart(idx, e) {
+  cancelTouchHold()
+  const touch = e.touches?.[0]
   if (!touch) return
+  touchStartIdx = idx
+  touchStartX = touch.clientX
+  touchStartY = touch.clientY
+  touchDragActive = false
+
+  touchHoldTimer = setTimeout(() => {
+    touchHoldTimer = null
+    if (touchStartIdx === idx) {
+      touchDragActive = true
+      dragging.value = idx
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(12)
+      }
+    }
+  }, 300)
+}
+
+function onTouchMove(e) {
+  const touch = e.touches?.[0]
+  if (!touch) return
+  if (!touchDragActive) {
+    const dx = touch.clientX - touchStartX
+    const dy = touch.clientY - touchStartY
+    if (Math.hypot(dx, dy) > 8) {
+      cancelTouchHold()
+      touchStartIdx = null
+    }
+    return
+  }
+  e.preventDefault()
   const el = document.elementFromPoint(touch.clientX, touch.clientY)
   const item = el?.closest('[data-photo-idx]')
   if (item) dragOver.value = Number(item.dataset.photoIdx)
 }
+
 function onTouchEnd() {
-  if (dragOver.value !== null && touchStartIdx !== null) {
+  cancelTouchHold()
+  if (touchDragActive && dragOver.value !== null && touchStartIdx !== null) {
     applyReorder(dragOver.value)
   }
   touchStartIdx = null
+  touchDragActive = false
+  dragging.value = null
+  dragOver.value = null
+}
+
+function onTouchCancel() {
+  cancelTouchHold()
+  touchStartIdx = null
+  touchDragActive = false
   dragging.value = null
   dragOver.value = null
 }
@@ -900,9 +951,10 @@ function requestVerifyDelete(doc, pk) {
                 @dragleave="onDragLeave"
                 @drop="onDrop(slotIdx)"
                 @dragend="onDragEnd"
-                @touchstart.prevent="onTouchStart(slotIdx)"
-                @touchmove.prevent="onTouchMove"
+                @touchstart="(e) => onTouchStart(slotIdx, e)"
+                @touchmove="onTouchMove"
                 @touchend="onTouchEnd"
+                @touchcancel="onTouchCancel"
               >
                 <img
                   :src="photos[slotIdx].image_url || '/img/noimage.jpg'"
@@ -1263,7 +1315,7 @@ function requestVerifyDelete(doc, pk) {
             <div class="pe-field">
               <div class="pe-label-row">
                 <label for="pe-lciq-score" class="pe-label">LCIQスコア</label>
-                <span class="pe-label-hint">0〜999の整数</span>
+                <span class="pe-label-hint">0〜100点目安（最大999）</span>
               </div>
               <div class="pe-lciq-input-wrap">
                 <input
@@ -1275,7 +1327,7 @@ function requestVerifyDelete(doc, pk) {
                   max="999"
                   step="1"
                   class="form-control pe-lciq-input tabular-nums"
-                  placeholder="例：82"
+                  placeholder="例：75（0〜100点目安）"
                 />
                 <span class="pe-lciq-unit" aria-hidden="true">点</span>
               </div>
@@ -1386,6 +1438,22 @@ function requestVerifyDelete(doc, pk) {
                 </span>
               </div>
 
+              <p
+                v-if="vMap[doc.key]?.status === 'rejected' && (vMap[doc.key]?.note || vMap[doc.key]?.review_note || vMap[doc.key]?.reason)"
+                class="pe-doc-reject-reason"
+                role="status"
+              >
+                差し戻し理由：{{ vMap[doc.key].note || vMap[doc.key].review_note || vMap[doc.key].reason }}
+              </p>
+
+              <details v-if="doc.key === 'single'" class="pe-doc-guide">
+                <summary class="pe-doc-guide__summary">独身証明書の取得方法を見る</summary>
+                <div class="pe-doc-guide__body">
+                  <p>本籍地のある市区町村役場の窓口、または郵送請求で取得できます（手数料は自治体により300円前後）。</p>
+                  <p>申請書に必要事項を記入し、本人確認書類の写し・定額小為替・返信用封筒を同封すれば郵送でも取り寄せ可能です。</p>
+                </div>
+              </details>
+
               <div
                 v-if="!vMap[doc.key] || vMap[doc.key].status !== 'approved'"
                 class="pe-doc-item__actions"
@@ -1419,9 +1487,11 @@ function requestVerifyDelete(doc, pk) {
             </li>
           </ul>
 
-          <p class="pe-help">
-            JPEG / PNG / WebP に対応しています。提出画像は審査目的のみに使用し、一般会員には公開されません。
-          </p>
+          <ul class="pe-verify-checklist" aria-label="提出時のご案内">
+            <li>審査目安：通常24時間以内に完了します。</li>
+            <li>マイナンバーカードは「表面のみ」ご提出ください（裏面の個人番号は不要です）。</li>
+            <li>JPEG / PNG / WebP 対応。提出画像は審査専用で非公開とし、一般会員には表示されません。</li>
+          </ul>
         </section>
       </div>
 
@@ -1440,10 +1510,11 @@ function requestVerifyDelete(doc, pk) {
       </div>
     </div>
 
-    <!-- プロフィール写真トリミング -->
+    <!-- プロフィール写真トリミング（看板カードと完全一致の 4:5 比率） -->
     <ImageCropModal
       :show="showCrop"
       :file="cropFile"
+      :aspect-ratio="4 / 5"
       title="写真を調整"
       @confirm="onCropConfirm"
       @cancel="onCropCancel"
@@ -1469,7 +1540,11 @@ function requestVerifyDelete(doc, pk) {
         </div>
         <div class="pe-verify-preview__note">
           <IconFileCheck :size="18" :stroke-width="1.75" aria-hidden="true" />
-          <p>文字や生年月日がブレずに読めることをご確認ください。画像は非公開で審査担当者のみが確認します。</p>
+          <ul class="pe-verify-preview__list">
+            <li>文字・生年月日・発行元がブレずに読めることをご確認ください。</li>
+            <li>マイナンバーカードは「表面のみ」ご提出ください（裏面は不要です）。</li>
+            <li>審査は通常24時間以内に完了し、画像は非公開で審査担当者のみが確認します。</li>
+          </ul>
         </div>
         <input
           ref="retakeInputRef"

@@ -151,10 +151,11 @@ function onError(e) {
     <span
       v-if="hasTrustRing && isGold && numericSize >= 36"
       class="avatar-gold-seal"
-      title="独身証明・フル確認済"
-      aria-label="独身証明・フル確認済"
+      :class="{ 'avatar-gold-seal--lg': numericSize >= 72 }"
+      title="フル確認済"
+      aria-label="フル確認済"
     >
-      <IconCrown :size="numericSize >= 56 ? 12 : 10" :stroke-width="2.2" aria-hidden="true" />
+      <IconCrown :size="numericSize >= 72 ? 13 : numericSize >= 56 ? 12 : 10" :stroke-width="2.2" aria-hidden="true" />
     </span>
   </component>
 </template>
@@ -217,5 +218,12 @@ function onError(e) {
   align-items: center;
   justify-content: center;
   pointer-events: none;
+}
+
+.avatar-gold-seal--lg {
+  right: 0;
+  bottom: 0;
+  width: 24px;
+  height: 24px;
 }
 </style>

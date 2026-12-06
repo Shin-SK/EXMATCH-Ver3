@@ -1,6 +1,6 @@
 <!-- src/views/Contact.vue -->
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   IconAlertCircle,
@@ -11,17 +11,33 @@ import {
 } from '@tabler/icons-vue'
 import { extractApiError, sendContact } from '@/api'
 import { useAuth } from '@/stores/useAuth'
+import { useUser } from '@/stores/useUser'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuth()
+const userStore = useUser()
 
 const form = ref({
-  email: typeof route.query.email === 'string' ? route.query.email : '',
-  name: typeof route.query.name === 'string' ? route.query.name : '',
+  email: typeof route.query.email === 'string'
+    ? route.query.email
+    : (auth.isAuthed && userStore.me?.email ? userStore.me.email : ''),
+  name: typeof route.query.name === 'string'
+    ? route.query.name
+    : (auth.isAuthed && userStore.me?.nickname ? userStore.me.nickname : ''),
   subject: 'general',
   message: '',
 })
+
+watch(
+  () => userStore.me,
+  (me) => {
+    if (!auth.isAuthed || !me) return
+    if (!form.value.email && me.email) form.value.email = me.email
+    if (!form.value.name && me.nickname) form.value.name = me.nickname
+  },
+  { immediate: true },
+)
 const sending = ref(false)
 const submitted = ref(false)
 const successMessage = ref('')
@@ -121,7 +137,7 @@ async function submit() {
           <form class="contact-form" @submit.prevent="submit">
             <div class="contact-field">
               <label for="c-name" class="contact-label">
-                <span>お名前</span>
+                <span>お名前（ニックネーム可）</span>
                 <span class="contact-req">必須</span>
               </label>
               <input

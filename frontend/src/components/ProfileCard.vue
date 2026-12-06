@@ -43,8 +43,8 @@ const trustTier = computed(() => {
 })
 
 const trustBadgeLabel = computed(() => {
+  if (trustTier.value === 'gold') return 'フル確認済'
   if (props.user?.trust_label) return props.user.trust_label
-  if (trustTier.value === 'gold') return '独身証明・フル確認済'
   if (trustTier.value === 'coral') return 'LCIQ・本人確認済'
   if (isVerifiedBadge.value) return '本人確認済み'
   return ''
@@ -93,6 +93,44 @@ const isBlurred = computed(() => {
 function onUnlockClick() {
   emit('unlock', { user: props.user, feature: 'photo' })
 }
+
+const canNavigatePhotos = computed(() => photos.value.length > 1 && !isBlurred.value)
+
+function prevPhoto() {
+  if (!canNavigatePhotos.value) return
+  current.value = (current.value - 1 + photos.value.length) % photos.value.length
+}
+
+function nextPhoto() {
+  if (!canNavigatePhotos.value) return
+  current.value = (current.value + 1) % photos.value.length
+}
+
+let swipeStartX = 0
+let swipeStartY = 0
+let swipeActive = false
+
+function onStageTouchStart(e) {
+  if (!canNavigatePhotos.value) return
+  const t = e.touches?.[0]
+  if (!t) return
+  swipeStartX = t.clientX
+  swipeStartY = t.clientY
+  swipeActive = true
+}
+
+function onStageTouchEnd(e) {
+  if (!swipeActive) return
+  swipeActive = false
+  const t = e.changedTouches?.[0]
+  if (!t) return
+  const dx = t.clientX - swipeStartX
+  const dy = t.clientY - swipeStartY
+  if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+    if (dx < 0) nextPhoto()
+    else prevPhoto()
+  }
+}
 </script>
 
 <template>
@@ -103,10 +141,26 @@ function onUnlockClick() {
         :class="{
           'is-empty': !hasPhoto,
           'is-gold': trustTier === 'gold',
+          'has-multi': photos.length > 1,
           'photo-blurred-wrap': isBlurred && hasPhoto,
         }"
+        @touchstart.passive="onStageTouchStart"
+        @touchend.passive="onStageTouchEnd"
       >
-        <span v-if="trustTier === 'gold'" class="profile-card__gold-rim" aria-hidden="true" />
+        <!-- 上部インジケータバー（複数枚時） -->
+        <div
+          v-if="photos.length > 1"
+          class="profile-card__progress"
+          aria-hidden="true"
+        >
+          <span
+            v-for="(p, i) in photos"
+            :key="p.id ?? i"
+            class="profile-card__progress-seg"
+            :class="{ 'is-active': i === current }"
+          />
+        </div>
+
         <img
           v-if="hasPhoto"
           :src="mainPhoto.image_url"
@@ -117,6 +171,22 @@ function onUnlockClick() {
         />
         <div v-else class="profile-card__placeholder" aria-hidden="true">
           <IconUser :size="56" :stroke-width="1.5" />
+        </div>
+
+        <!-- 左右タップ切替ゾーン（複数枚・鮮明表示時） -->
+        <div v-if="canNavigatePhotos" class="profile-card__tap-zones">
+          <button
+            type="button"
+            class="profile-card__tap-zone"
+            aria-label="前の写真を見る"
+            @click="prevPhoto"
+          />
+          <button
+            type="button"
+            class="profile-card__tap-zone"
+            aria-label="次の写真を見る"
+            @click="nextPhoto"
+          />
         </div>
 
         <!-- 控えめな下部暗グラデーション（写真あり時のみ） -->
@@ -270,11 +340,54 @@ function onUnlockClick() {
   pointer-events: none;
 }
 
+.profile-card__progress {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-3);
+  right: var(--space-3);
+  z-index: 3;
+  display: flex;
+  gap: var(--space-1);
+  pointer-events: none;
+}
+
+.profile-card__progress-seg {
+  flex: 1 1 0;
+  height: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-overlay);
+  opacity: 0.45;
+  transition: opacity var(--dur-fast) var(--ease-standard),
+              background-color var(--dur-fast) var(--ease-standard);
+}
+
+.profile-card__progress-seg.is-active {
+  background: var(--bg-surface);
+  opacity: 0.96;
+}
+
+.profile-card__tap-zones {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.profile-card__tap-zone {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
 .profile-card__counter {
   position: absolute;
   top: var(--space-3);
   left: var(--space-3);
-  z-index: 2;
+  z-index: 3;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--bg-overlay);
@@ -283,6 +396,13 @@ function onUnlockClick() {
   font-weight: 600;
   line-height: 1.2;
   pointer-events: none;
+}
+
+.profile-card__stage.has-multi .profile-card__counter,
+.profile-card__stage.has-multi .profile-card__edit-btn,
+.profile-card__stage.has-multi .profile-card__trust-pill--gold,
+.profile-card__stage.has-multi .profile-card__verified {
+  top: var(--space-5);
 }
 
 .profile-card__edit-btn {
@@ -310,17 +430,7 @@ function onUnlockClick() {
 }
 
 .profile-card__stage.is-gold {
-  border: 2px solid var(--trust-gold-border);
-  box-shadow: var(--trust-gold-glow);
-}
-
-.profile-card__gold-rim {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  z-index: 3;
-  background: var(--trust-gold-ring);
-  pointer-events: none;
+  border: 1px solid var(--trust-gold-border);
 }
 
 .profile-card__trust-pill--gold {

@@ -16,7 +16,7 @@ def _matches(candidate_val: str, desired_val: str, match_type: str) -> bool:
     return False
 
 
-def score_candidate(viewer_profile, candidate_profile, rules) -> dict:
+def score_candidate(viewer_profile, candidate_profile, rules, *, skip_block_check=False) -> dict:
     """
     グローバル採点ルール rules に対して candidate_profile の相性スコアを計算する。
 
@@ -24,6 +24,7 @@ def score_candidate(viewer_profile, candidate_profile, rules) -> dict:
         viewer_profile   : UserProfile（閲覧者）
         candidate_profile: UserProfile（候補者）
         rules            : MatchingRule のイテラブル（enabled=True かつ desired_value 非空のみ渡す想定）
+        skip_block_check : 呼び出し元で既に双方向ブロック除外済みなら True（一覧時の 2N クエリ回避）
 
     返却形式:
     {
@@ -35,14 +36,15 @@ def score_candidate(viewer_profile, candidate_profile, rules) -> dict:
     _ineligible = {"eligible": False, "score": 0, "reasons": []}
 
     # 1) ブロック関係（双方向）
-    if Block.objects.filter(
-        blocker=viewer_profile.user, blocked=candidate_profile.user
-    ).exists():
-        return _ineligible
-    if Block.objects.filter(
-        blocker=candidate_profile.user, blocked=viewer_profile.user
-    ).exists():
-        return _ineligible
+    if not skip_block_check:
+        if Block.objects.filter(
+            blocker=viewer_profile.user, blocked=candidate_profile.user
+        ).exists():
+            return _ineligible
+        if Block.objects.filter(
+            blocker=candidate_profile.user, blocked=viewer_profile.user
+        ).exists():
+            return _ineligible
 
     # 2) 性指向フォールバック（ProfilesAPI と同等）
     my_sexual_pref = getattr(viewer_profile, "sexual_object_pref", None)
@@ -99,7 +101,7 @@ def load_global_rules(create=False):
         return []
     return list(
         ruleset.rules
-        .filter(enabled=True)
+        .filter(enabled=True, field__category="normal")
         .exclude(desired_value="")
         .select_related("field")
     )

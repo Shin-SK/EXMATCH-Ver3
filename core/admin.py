@@ -8,6 +8,7 @@ from django.utils.html import format_html
 from django.utils import timezone
 from django.contrib.auth import get_user_model
 from .utils import geocode_address
+from .api_serializers import round_coord
 
 from .models import (
     UserProfile, ProfilePhoto, Match, Message,
@@ -192,19 +193,24 @@ class UserProfileAdmin(CSVOnlyAdmin):
         'verification_count','verification_badge',
     )
     list_filter = ('gender','plan',)
+    search_fields = ('user__username', 'user__email', 'nickname', 'main_area')
+    list_select_related = ('user',)
 
     def save_model(self, request, obj, form, change):
-        if obj.main_area:
+        if "main_area" in form.changed_data and obj.main_area:
             lat, lng = geocode_address(obj.main_area)
-            obj.latitude = lat
-            obj.longitude = lng
+            if lat is not None and lng is not None:
+                obj.latitude = round_coord(lat)
+                obj.longitude = round_coord(lng)
         super().save_model(request, obj, form, change)
 
 
 @admin.register(ProfilePhoto)
 class ProfilePhotoAdmin(admin.ModelAdmin):
     list_display = ('user', 'order', 'created_at')
-    list_filter = ('user',)
+    autocomplete_fields = ('user',)
+    search_fields = ('user__username', 'user__email')
+    list_select_related = ('user',)
     ordering = ('user', 'order')
 
 
@@ -233,7 +239,10 @@ class MatchAdmin(CSVOnlyAdmin):
 class MessageAdmin(CSVOnlyAdmin):
     resource_classes = [MessageResource]
     list_display = ('sender','receiver','text','created_at')
-    list_filter = ('sender','receiver','created_at')
+    list_filter = ('created_at',)
+    autocomplete_fields = ('sender', 'receiver')
+    search_fields = ('sender__username', 'receiver__username', 'text')
+    list_select_related = ('sender', 'receiver')
 
 
 @admin.register(Footprint)
@@ -246,13 +255,14 @@ class FootprintAdmin(CSVOnlyAdmin):
 
 
 @admin.register(VerificationSubmission)
-class VerificationSubmissionAdmin(CSVOnlyAdmin):
-    resource_classes = [VerificationSubmissionResource]
-    list_display = ('user','doc_type','status','submitted_at','reviewed_at')
-    list_filter = ('doc_type','status')
-    search_fields = ('user__username',)
+class VerificationSubmissionAdmin(admin.ModelAdmin):
+    list_display = ('user', 'doc_type', 'status', 'reviewer', 'submitted_at', 'reviewed_at')
+    list_filter = ('doc_type', 'status')
+    search_fields = ('user__username', 'user__email', 'user__userprofile__nickname')
+    list_select_related = ('user', 'reviewer')
     exclude = ("image",)
     readonly_fields = ("user", "doc_type", "submitted_at", "reviewed_at", "reviewer", "document_link")
+    actions = ("approve_selected", "reject_selected")
 
     def has_add_permission(self, request):
         return False
@@ -270,7 +280,15 @@ class VerificationSubmissionAdmin(CSVOnlyAdmin):
         if not VerificationDocument.objects.filter(submission=obj).exists():
             return "旧形式の書類。移行状況を確認してください。" if obj.image else "書類なし"
         url = reverse("admin:core_verificationsubmission_document", args=[obj.pk])
-        return format_html('<a href="{}">画像をダウンロード</a>', url)
+        return format_html(
+            '<div style="margin-bottom:8px;">'
+            '<img src="{}?inline=1" alt="審査用書類プレビュー" '
+            'style="max-width:480px;max-height:480px;border:1px solid #ddd;border-radius:6px;display:block;" />'
+            '</div>'
+            '<a href="{}">画像をダウンロード</a>',
+            url,
+            url,
+        )
 
     def download_document(self, request, pk):
         submission = get_object_or_404(self.get_queryset(request), pk=pk)
@@ -278,9 +296,37 @@ class VerificationSubmissionAdmin(CSVOnlyAdmin):
             raise PermissionDenied
         document = get_object_or_404(VerificationDocument, submission=submission)
         response = HttpResponse(bytes(document.image), content_type="image/jpeg")
-        response["Content-Disposition"] = 'attachment; filename="verification.jpg"'
+        disposition = "inline" if request.GET.get("inline") == "1" else "attachment"
+        response["Content-Disposition"] = f'{disposition}; filename="verification.jpg"'
         response["Cache-Control"] = "private, no-store"
+        response["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @admin.action(description="選択した書類を一括承認する")
+    def approve_selected(self, request, queryset):
+        now = timezone.now()
+        updated = 0
+        for obj in queryset:
+            if obj.status != VerificationSubmission.Status.APPROVED:
+                obj.status = VerificationSubmission.Status.APPROVED
+                obj.reviewed_at = now
+                obj.reviewer = request.user
+                obj.save(update_fields=["status", "reviewed_at", "reviewer"])
+                updated += 1
+        self.message_user(request, f"{updated}件の書類を承認しました。")
+
+    @admin.action(description="選択した書類を一括差し戻しする")
+    def reject_selected(self, request, queryset):
+        now = timezone.now()
+        updated = 0
+        for obj in queryset:
+            if obj.status != VerificationSubmission.Status.REJECTED:
+                obj.status = VerificationSubmission.Status.REJECTED
+                obj.reviewed_at = now
+                obj.reviewer = request.user
+                obj.save(update_fields=["status", "reviewed_at", "reviewer"])
+                updated += 1
+        self.message_user(request, f"{updated}件の書類を差し戻しました。")
 
     def save_model(self, request, obj, form, change):
         if "status" in form.changed_data:

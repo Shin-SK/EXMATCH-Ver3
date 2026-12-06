@@ -3,8 +3,10 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   IconAdjustmentsHorizontal,
+  IconHeart,
   IconLoader2,
   IconMapPin,
+  IconMessageCircle,
   IconSearch,
   IconShieldCheck,
   IconSparkles,
@@ -17,6 +19,7 @@ import {
   fetchRecommendations,
   likeUser,
 } from '@/api'
+import Avatar from '@/components/Avatar.vue'
 import BottomSheet from '@/components/BottomSheet.vue'
 import ConfirmSheet from '@/components/ConfirmSheet.vue'
 import StateFeedback from '@/components/StateFeedback.vue'
@@ -24,6 +27,7 @@ import UnlockSheet from '@/components/UnlockSheet.vue'
 import UserCard from '@/components/UserCard.vue'
 import { usePagedList } from '@/composables/usePagedList'
 import { useUser } from '@/stores/useUser'
+import { pickUser } from '@/utils/pickAvatar'
 import { useUnlockState } from '@/utils/unlockStage'
 
 const router = useRouter()
@@ -89,6 +93,32 @@ const noticeSheet = reactive({
   message: '',
   tone: 'primary',
 })
+
+const matchSheet = reactive({
+  open: false,
+  user: null,
+})
+
+function openMatchSheet(uid) {
+  const targetId = Number(uid)
+  const found =
+    paged.items.value.find((p) => Number(p?.id) === targetId) ||
+    recos.value.find((p) => Number(p?.id) === targetId) ||
+    { id: targetId, nickname: 'お相手' }
+  matchSheet.user = found
+  matchSheet.open = true
+}
+
+function goToMatchedChat() {
+  const id = matchSheet.user?.id
+  matchSheet.open = false
+  if (!id) return
+  if (!unlockState.value.capabilities.sendMessage) {
+    openUnlockSheet('message')
+    return
+  }
+  router.push(`/chats/${id}`)
+}
 
 function showNotice(title, message = '', tone = 'primary') {
   noticeSheet.title = title
@@ -367,6 +397,7 @@ async function like(uid) {
     const r = await likeUser(id)
     if (r?.matched) {
       matchedSet.value = new Set([...matchedSet.value, id])
+      openMatchSheet(id)
     } else {
       likedSet.value = new Set([...likedSet.value, id])
     }
@@ -387,14 +418,14 @@ const unlockCardHeadline = computed(() => {
   if (!unlockState.value.basicProfileComplete) {
     const missingCount = unlockState.value.missingBasicFields.length
     return missingCount > 0
-      ? `まずは自由に閲覧できます（プロフあと${missingCount}項目＋本人確認で写真・トーク解放）`
-      : 'まずは自由に閲覧できます（プロフィールと本人確認で写真・トーク解放）'
+      ? `まずは自由に閲覧できます（プロフあと${missingCount}項目＋本人確認でトーク解放）`
+      : 'まずは自由に閲覧できます（プロフィールと本人確認でトーク解放）'
   }
-  return unlockState.value.nextStep?.title || '本人確認を完了すると鮮明な写真とトークが解放されます'
+  return unlockState.value.nextStep?.title || '本人確認を完了するとマッチ後のトークが解放されます'
 })
 
 const unlockCardFeature = computed(() =>
-  unlockState.value.basicProfileComplete ? 'photo' : 'general',
+  unlockState.value.basicProfileComplete ? 'message' : 'general',
 )
 
 onMounted(async () => {
@@ -495,7 +526,7 @@ onMounted(async () => {
       <div class="search-section-head">
         <div class="search-section-head__lead">
           <IconSparkles :size="18" :stroke-width="1.75" class="search-reco__sparkle" aria-hidden="true" />
-          <h2 id="search-reco-heading" class="search-section-head__title">あなたへのおすすめ</h2>
+          <h2 id="search-reco-heading" class="search-section-head__title">AI仲人あおいさんのおすすめ</h2>
         </div>
         <span v-if="!recoLoading && recos.length" class="search-section-head__badge tabular-nums">
           相性順・{{ recos.length }}人
@@ -769,6 +800,43 @@ onMounted(async () => {
           <button type="button" class="search-btn-apply" @click="applySheet">この条件で検索</button>
         </div>
       </template>
+    </BottomSheet>
+
+    <!-- マッチ成立祝福シート -->
+    <BottomSheet
+      v-model="matchSheet.open"
+      aria-label="マッチ成立"
+      elevated
+    >
+      <div class="match-celebrate">
+        <div class="match-celebrate__avatar-wrap">
+          <Avatar
+            :src="pickUser(matchSheet.user)"
+            :alt="`${matchSheet.user?.nickname || 'お相手'}さんの写真`"
+            :size="80"
+            :trust-tier="matchSheet.user?.trust_tier || ''"
+          />
+          <span class="match-celebrate__heart" aria-hidden="true">
+            <IconHeart :size="16" :stroke-width="2" />
+          </span>
+        </div>
+        <span class="match-celebrate__eyebrow">MATCHED</span>
+        <h2 class="match-celebrate__title">
+          {{ matchSheet.user?.nickname || 'お相手' }}さんとマッチしました！
+        </h2>
+        <p class="match-celebrate__desc">
+          お互いの「いいね」が実りました。最初の一言で会話のきっかけを作ってみましょう。
+        </p>
+        <div class="match-celebrate__actions">
+          <button type="button" class="match-celebrate__cta" @click="goToMatchedChat">
+            <IconMessageCircle :size="18" :stroke-width="1.8" aria-hidden="true" />
+            <span>メッセージを送る</span>
+          </button>
+          <button type="button" class="match-celebrate__later" @click="matchSheet.open = false">
+            あとで
+          </button>
+        </div>
+      </div>
     </BottomSheet>
 
     <!-- 段階的機能解放シート -->

@@ -29,7 +29,7 @@ python manage.py check_production_readiness --strict
 | **決済（Stripe）** | API鍵・Price ID・Webhook | `STRIPE_PUBLIC_KEY` (`pk_live_...`), `STRIPE_SECRET_KEY` (`sk_live_...`), `STRIPE_ENDPOINT_SECRET` (`whsec_...`) を設定。本番キー時はサンドボックス Price ID へのフォールバックが無効化されるため、環境変数 `STRIPE_PRICE_STANDARD_{1M,3M,6M,12M}`・`STRIPE_PRICE_PLUS_{1M,3M,6M,12M}`（および `OPTION_DISCOUNT_ACTIVE=true` 時は `STRIPE_PRICE_PLUS_{1M,3M,6M,12M}_HALF`）をすべて設定し、Webhook エンドポイントの疎通と `ProcessedWebhookEvent` 冪等性を本番テスト決済1件で確認する。 |
 | **メール送信** | `post_office` / SMTP | `DJANGO_EMAIL_BACKEND` が `console` / `locmem` ではなく `post_office.EmailBackend`（または本番SMTP/送信サービス）になっており、`DJANGO_EMAIL_HOST` / `USER` / `PASSWORD` / `DJANGO_DEFAULT_FROM_EMAIL` / `CONTACT_EMAIL` が正しく設定され、`send_queued_mail`（定期ジョブ）を含めて実到達を確認すること。 |
 | **HTTPS・CORS・CSRF** | ドメイン・オリジン整合 | `BACKEND_DOMAIN`, `FRONTEND_BASE_URL`, `ACCOUNT_PROTOCOL=https` を本番ドメインへ設定。`ALLOWED_HOSTS`・`CORS_ALLOWED_ORIGINS`・`CSRF_TRUSTED_ORIGINS` に本番フロントURLが含まれ、`localhost` / `http://` 依存がないこと。`ACCOUNT_LOGOUT_ON_GET=False` 維持。 |
-| **フロントエンドビルド** | Vite本番ビルド・環境変数 | `VITE_API_BASE`（末尾 `/api/` 必須）、`VITE_TERMS_URL`、`VITE_PRIVACY_URL`、`VITE_SALES_DISCLOSURE_URL`（いずれも `https://`）を設定のうえ `cd frontend && npm run build` が 0 エラーで完了し、SPA フォールバック（全パスを `index.html` へルーティングし `NotFound.vue` を機能させる設定）が配信側（Netlify 等）で有効であること。 |
+| **フロントエンドビルド・PWA・ヘッダ** | Viteビルド・`_headers`・OGP・SW | `VITE_API_BASE`（末尾 `/api/` 必須）、`VITE_TERMS_URL`、`VITE_PRIVACY_URL`、`VITE_SALES_DISCLOSURE_URL`（いずれも `https://`）を設定のうえ `cd frontend && npm run build` が 0 エラーで完了すること。`frontend/public/_headers`（`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `CSP`, `/sw.js`・`/index.html` の `no-cache`）、ASCIIアイコン `/512x512.png`、絶対URL OGP（`https://exmatch.jp/img/kv.webp`）、`navigateFallbackDenylist`（`/api`・`/admin` 等をSWから除外）、`vite:preloadError` 自動復帰および SPA フォールバック（`_redirects`）が有効であること。 |
 | **管理画面・監査運用** | 審査・通報・退会運用 | Django 管理画面（`/admin/`）で ①本人確認書類（`VerificationSubmission` / 非公開 `BinaryField` の `VerificationDocument`、`reviewer`/`reviewed_at` 自動記録）、②通報管理（`ReportAdmin`、`reviewed_by`/`reviewed_at`/`review_note` 自動記録）、③NGワード・レート制限、④スタッフアカウント権限とバックアップ手順を確認すること。 |
 | **退会（アカウント削除）** | フロント・バックエンド双方実装済み（◎） | バックエンド `POST /api/me/deactivate/`（`MeDeactivateAPI`：書類バイナリ・写真・カスタム項目・メール・トークン削除＋匿名化ソフトデリート）およびフロントエンド `MyPage.vue` 末尾の `ConfirmSheet` 二重確認付き退会導線を双方実装済み。本番前にテストアカウント1件で退会→`/home` 遷移→再ログイン不可を疎通確認すること。 |
 
@@ -87,7 +87,7 @@ python manage.py check_production_readiness --strict
 
 | 時期 | マイルストーン | 主な作業内容 |
 |---|---|---|
-| **2026年12月 第2週**<br>（12/7〜12/13） | **社長レビュー＆方針確定** | [RENEWAL_OVERVIEW.md](./RENEWAL_OVERVIEW.md) と実機プレビューで論点3つ（写真ブラー解除タイミング／相互開示ロック範囲／ゴールドリング条件＆メール認証方針）を確定。 |
+| **2026年12月 第2週**<br>（12/7〜12/13） | **社長レビュー＆方針確定** | [RENEWAL_OVERVIEW.md](./RENEWAL_OVERVIEW.md) と実機プレビューで確定方針（ログイン後写真鮮明表示・メール認証 `optional`・P0/P1修正済）を共有し、残り論点（相互開示ロック範囲／ゴールドリング条件）を確定。 |
 | **2026年12月 第3週**<br>（12/14〜12/20） | **仕様微調整＆法務URL確定** | 確定方針を `core/unlock.py` へ反映。利用規約・プライバシーポリシー・特商法表記の最終URLを確定し環境変数へ設定。 |
 | **2026年12月 第4週**<br>（12/21〜12/27） | **本番インフラ・決済・メール結合** | PostgreSQL・Cloudinary本番・Stripe本番 Price ID/Webhook・本番SMTP/post_office を設定し、`python manage.py check_production_readiness --strict` をオールグリーン化。 |
 | **2027年1月 第1〜2週** | **最終QA＆ソフトローンチ** | 実機（iOS Safari / Android Chrome / PWAホーム追加）で登録→探す→本人確認審査→決済→チャット→退会まで E2E 通し確認後、**モバイルWeb＋PWA で本番公開**。 |

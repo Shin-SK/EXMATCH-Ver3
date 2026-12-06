@@ -3,15 +3,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  IconAward,
   IconBan,
   IconChartBar,
-  IconCheck,
   IconChevronDown,
   IconChevronRight,
   IconClipboardCheck,
   IconCrown,
   IconExternalLink,
+  IconEye,
   IconFileText,
   IconHeart,
   IconHeartHandshake,
@@ -39,7 +38,6 @@ import {
 } from '@/api'
 import Avatar from '@/components/Avatar.vue'
 import ConfirmSheet from '@/components/ConfirmSheet.vue'
-import ProfileCard from '@/components/ProfileCard.vue'
 import ProfileChecklist from '@/components/ProfileChecklist.vue'
 import StateFeedback from '@/components/StateFeedback.vue'
 import UnlockSheet from '@/components/UnlockSheet.vue'
@@ -125,55 +123,27 @@ const currentTrustTier = computed(() => {
   return 'none'
 })
 
-const trustMeta = computed(() => {
+const trustRankLabel = computed(() => {
   const serverLabel = me.value?.trust_label
-  const serverHint = me.value?.unlock?.trust_next_hint
-
   switch (currentTrustTier.value) {
     case 'gold':
-      return {
-        rankName: 'ゴールドランク',
-        label: serverLabel || '独身証明・フル確認済',
-        hint: serverHint || 'すべての信頼ステップを完了しています。お相手に最高の安心感が伝わります。',
-        ctaLabel: '',
-        ctaTo: null,
-      }
+      return { rankName: 'ゴールド', detail: serverLabel || '独身証明・フル確認済' }
     case 'coral':
-      return {
-        rankName: 'コーラルランク',
-        label: serverLabel || 'LCIQ・本人確認済',
-        hint: serverHint || 'あと独身証明書を提出すると、最高ランクのゴールドリングが輝きます。',
-        ctaLabel: '独身証明書を提出してゴールドへ',
-        ctaTo: { name: 'profile-edit', hash: '#verification' },
-      }
+      return { rankName: 'コーラル', detail: serverLabel || 'LCIQ・本人確認済' }
     case 'navy':
-      return {
-        rankName: 'ネイビーランク',
-        label: serverLabel || 'プロフィール入力済',
-        hint: serverHint || 'LCIQ診断と本人確認を完了すると、コーラルリング＆おすすめ精度がアップします。',
-        ctaLabel: hasLciq.value ? '本人確認書類を提出する' : 'LCIQ診断を登録する',
-        ctaTo: hasLciq.value ? { name: 'profile-edit', hash: '#verification' } : { name: 'h2lciq' },
-      }
+      return { rankName: 'ネイビー', detail: serverLabel || 'プロフィール入力済' }
     case 'none':
     default:
-      return {
-        rankName: 'スタートランク',
-        label: serverLabel || 'これから育てよう',
-        hint: serverHint || '入力・提出するほどおすすめ命中率と信頼度が上がり、アイコンのリングが育ちます。',
-        ctaLabel: '基本プロフィールを入力する',
-        ctaTo: { name: 'profile-edit' },
-      }
+      return { rankName: 'スタート', detail: serverLabel || 'プロフィール未完了' }
   }
 })
 
-const trustSteps = computed(() => {
-  const tierOrder = { none: 0, navy: 1, coral: 2, gold: 3 }
-  const current = tierOrder[currentTrustTier.value] || 0
-  return [
-    { key: 'navy', label: '基本プロフ', ring: 'ネイビー', done: current >= 1, active: current === 0 },
-    { key: 'coral', label: 'LCIQ・本人確認', ring: 'コーラル', done: current >= 2, active: current === 1 },
-    { key: 'gold', label: '独身証明', ring: 'ゴールド', done: current >= 3, active: current === 2 },
-  ]
+const myDisplayName = computed(() => me.value?.nickname || 'ニックネーム未設定')
+const mySubMeta = computed(() => {
+  const parts = []
+  if (me.value?.age != null) parts.push(`${me.value.age}歳`)
+  if (me.value?.main_area) parts.push(me.value.main_area)
+  return parts.join('・')
 })
 
 const genderMap = { male: '男性', female: '女性' }
@@ -314,10 +284,6 @@ onMounted(loadPage)
     <!-- ページヘッダー -->
     <header class="mypage-header">
       <h1 class="mypage-header__title">マイページ</h1>
-      <router-link :to="editProfileRoute" class="mypage-edit-link">
-        <IconPencil :size="16" :stroke-width="1.75" aria-hidden="true" />
-        <span>編集</span>
-      </router-link>
     </header>
 
     <StateFeedback
@@ -335,63 +301,49 @@ onMounted(loadPage)
     />
 
     <template v-else-if="me">
-      <!-- 信頼ランク＆ゴールド達成ステップガイド -->
-      <section
-        class="mypage-trust-card"
-        :class="`is-tier-${currentTrustTier}`"
-        aria-label="信頼ランクとゴールド達成ガイド"
-      >
-        <div class="mypage-trust-head">
-          <div class="mypage-trust-avatar">
+      <!-- コンパクト・プロフィールヘッダー（編集＆見え方プレビュー） -->
+      <section class="mypage-profile-bar" aria-label="あなたのプロフィール">
+        <div class="mypage-profile-bar__top">
+          <div class="mypage-profile-bar__avatar">
             <Avatar
               :src="$avatar.user(me)"
-              :alt="me.nickname || me.username || 'あなたのプロフィール写真'"
-              :size="56"
+              :alt="`${myDisplayName}のプロフィール写真`"
+              :size="64"
               :trust-tier="currentTrustTier"
             />
           </div>
 
-          <div class="mypage-trust-info">
-            <div class="mypage-trust-badges">
+          <div class="mypage-profile-bar__info">
+            <h2 class="mypage-profile-bar__name">{{ myDisplayName }}</h2>
+            <p v-if="mySubMeta" class="mypage-profile-bar__meta tabular-nums">{{ mySubMeta }}</p>
+            <div class="mypage-profile-bar__badges">
               <span class="mypage-trust-pill" :class="`is-tier-${currentTrustTier}`">
-                <IconCrown v-if="currentTrustTier === 'gold'" :size="13" :stroke-width="2" aria-hidden="true" />
-                <IconShieldCheck v-else :size="13" :stroke-width="2" aria-hidden="true" />
-                <span>{{ trustMeta.rankName }}</span>
+                <IconCrown v-if="currentTrustTier === 'gold'" :size="12" :stroke-width="2" aria-hidden="true" />
+                <IconShieldCheck v-else :size="12" :stroke-width="2" aria-hidden="true" />
+                <span>{{ trustRankLabel.rankName }}</span>
               </span>
-              <span class="mypage-trust-label">{{ trustMeta.label }}</span>
+              <span class="mypage-profile-bar__rank-detail">{{ trustRankLabel.detail }}</span>
             </div>
-            <p class="mypage-trust-hint">{{ trustMeta.hint }}</p>
           </div>
         </div>
 
-        <!-- 3段階リング成長ロードマップ -->
-        <ol class="mypage-trust-steps" aria-label="ゴールド達成までのステップ">
-          <li
-            v-for="step in trustSteps"
-            :key="step.key"
-            class="mypage-trust-step"
-            :class="[`is-${step.key}`, { 'is-done': step.done, 'is-active': step.active }]"
+        <div class="mypage-profile-bar__actions">
+          <router-link :to="editProfileRoute" class="mypage-profile-action mypage-profile-action--primary">
+            <IconPencil :size="16" :stroke-width="1.75" aria-hidden="true" />
+            <span>プロフィール編集</span>
+          </router-link>
+          <router-link
+            v-if="me.id"
+            :to="{ name: 'user-detail', params: { uid: me.id } }"
+            class="mypage-profile-action mypage-profile-action--secondary"
           >
-            <span class="mypage-trust-step__dot" aria-hidden="true">
-              <IconCheck v-if="step.done" :size="12" :stroke-width="2.5" />
-              <IconAward v-else-if="step.key === 'gold'" :size="12" :stroke-width="2" />
-            </span>
-            <span class="mypage-trust-step__text">{{ step.label }}</span>
-            <span class="mypage-trust-step__ring">{{ step.ring }}</span>
-          </li>
-        </ol>
-
-        <router-link
-          v-if="trustMeta.ctaTo"
-          :to="trustMeta.ctaTo"
-          class="mypage-trust-cta"
-        >
-          <span>{{ trustMeta.ctaLabel }}</span>
-          <IconChevronRight :size="16" :stroke-width="2" aria-hidden="true" />
-        </router-link>
+            <IconEye :size="16" :stroke-width="1.75" aria-hidden="true" />
+            <span>見え方をプレビュー</span>
+          </router-link>
+        </div>
       </section>
 
-      <!-- プロフィール進捗チェックリスト -->
+      <!-- 統合「信頼リング＆ステップ進捗カード」（1枚に集約） -->
       <ProfileChecklist
         :me="me"
         :fields="fields"
@@ -399,40 +351,34 @@ onMounted(loadPage)
         :verifications="verifications"
       />
 
-      <!-- プロフィールカード＆サマリー数値 -->
-      <section class="mypage-hero" aria-label="プロフィール概要">
-        <div class="mypage-profile-card-wrap">
-          <ProfileCard :user="me" :editable="true" :edit-to="editProfileRoute" :show-pairs="false" />
-        </div>
+      <!-- 3指標サマリー（LCIQ / もらった / マッチ） -->
+      <section class="mypage-metrics" aria-label="活動サマリー">
+        <router-link :to="{ name: 'h2lciq' }" class="mypage-metric-item">
+          <span class="mypage-metric-label">
+            <span class="mypage-metric-dot mypage-metric-dot--lciq" aria-hidden="true" />
+            <span>LCIQ</span>
+          </span>
+          <span class="mypage-metric-value tabular-nums">{{ lciqDisplay }}</span>
+          <span class="mypage-metric-action">診断を見る</span>
+        </router-link>
 
-        <div class="mypage-metrics">
-          <router-link :to="{ name: 'h2lciq' }" class="mypage-metric-item">
-            <span class="mypage-metric-label">
-              <span class="mypage-metric-dot mypage-metric-dot--lciq" aria-hidden="true" />
-              <span>LCIQ</span>
-            </span>
-            <span class="mypage-metric-value tabular-nums">{{ lciqDisplay }}</span>
-            <span class="mypage-metric-action">診断を見る</span>
-          </router-link>
+        <router-link :to="{ path: '/likes', query: {} }" class="mypage-metric-item">
+          <span class="mypage-metric-label">
+            <IconHeart :size="14" :stroke-width="2" class="mypage-metric-icon--like" aria-hidden="true" />
+            <span>もらった</span>
+          </span>
+          <span class="mypage-metric-value tabular-nums">{{ likeCount }}</span>
+          <span class="mypage-metric-action">確認する</span>
+        </router-link>
 
-          <router-link :to="{ path: '/likes', query: {} }" class="mypage-metric-item">
-            <span class="mypage-metric-label">
-              <IconHeart :size="14" :stroke-width="2" class="mypage-metric-icon--like" aria-hidden="true" />
-              <span>もらった</span>
-            </span>
-            <span class="mypage-metric-value tabular-nums">{{ likeCount }}</span>
-            <span class="mypage-metric-action">確認する</span>
-          </router-link>
-
-          <router-link :to="{ path: '/likes', query: { tab: 'matches' } }" class="mypage-metric-item">
-            <span class="mypage-metric-label">
-              <IconHeartHandshake :size="14" :stroke-width="2" class="mypage-metric-icon--match" aria-hidden="true" />
-              <span>マッチ</span>
-            </span>
-            <span class="mypage-metric-value tabular-nums">{{ matchCount }}</span>
-            <span class="mypage-metric-action">一覧へ</span>
-          </router-link>
-        </div>
+        <router-link :to="{ path: '/likes', query: { tab: 'matches' } }" class="mypage-metric-item">
+          <span class="mypage-metric-label">
+            <IconHeartHandshake :size="14" :stroke-width="2" class="mypage-metric-icon--match" aria-hidden="true" />
+            <span>マッチ</span>
+          </span>
+          <span class="mypage-metric-value tabular-nums">{{ matchCount }}</span>
+          <span class="mypage-metric-action">一覧へ</span>
+        </router-link>
       </section>
 
       <!-- AI仲人あおいさんのおすすめ -->
@@ -487,7 +433,7 @@ onMounted(loadPage)
         <div class="mypage-reco-footer">
           <router-link to="/questions" class="mypage-btn-soft">
             <IconSparkles :size="18" :stroke-width="1.75" aria-hidden="true" />
-            <span>質問に答えておすすめ精度を高める</span>
+            <span>価値観診断に答えておすすめ精度を高める</span>
           </router-link>
         </div>
       </section>
@@ -556,7 +502,7 @@ onMounted(loadPage)
             <li class="mypage-menu-li">
               <router-link to="/questions" class="mypage-menu-row">
                 <IconListCheck :size="20" :stroke-width="1.75" class="mypage-menu-icon" aria-hidden="true" />
-                <span class="mypage-menu-label">追加の質問</span>
+                <span class="mypage-menu-label">価値観診断</span>
                 <IconChevronRight :size="18" :stroke-width="1.75" class="mypage-menu-chevron" aria-hidden="true" />
               </router-link>
             </li>
@@ -739,7 +685,7 @@ onMounted(loadPage)
       v-model="deactivateStep1Open"
       tone="warning"
       title="退会（アカウント削除）のお手続き"
-      message="退会すると、プロフィール・写真・提出済みの各種証明書・トーク履歴などのアカウント情報が削除され、元に戻すことはできません。&#10;有料プランをご利用中の場合は、事前にご契約状況をご確認ください。"
+      message="退会すると、プロフィール・写真・提出済みの各種証明書・トーク履歴などのアカウント情報が削除され、元に戻すことはできません。&#10;有料プランは自動更新なしの一括買い切りのため退会後の追加請求はありませんが、残期間のご利用や返金はできなくなります。"
       confirm-label="次へ進む"
       cancel-label="キャンセル"
       @confirm="proceedToDeactivateFinal"
@@ -769,25 +715,3 @@ onMounted(loadPage)
     />
   </div>
 </template>
-
-<style scoped>
-.mypage-menu-row--withdraw {
-  color: var(--text-muted);
-}
-
-.mypage-menu-icon--withdraw {
-  color: var(--text-muted);
-  flex-shrink: 0;
-}
-
-.mypage-menu-label--withdraw {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
-.mypage-menu-row--withdraw:hover .mypage-menu-icon--withdraw,
-.mypage-menu-row--withdraw:hover .mypage-menu-label--withdraw {
-  color: var(--status-danger);
-}
-</style>

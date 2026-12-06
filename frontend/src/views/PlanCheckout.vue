@@ -8,13 +8,16 @@ import {
   IconChevronDown,
   IconChevronLeft,
   IconCircleCheckFilled,
+  IconExternalLink,
   IconGift,
   IconLoader2,
   IconLock,
+  IconShieldCheck,
   IconSparkles,
 } from '@tabler/icons-vue'
 import { createCheckout, fetchCheckoutOffer } from '@/api'
 import StateFeedback from '@/components/StateFeedback.vue'
+import { salesDisclosureUrl, termsUrl } from '@/legalLinks'
 
 const router = useRouter()
 
@@ -340,7 +343,7 @@ async function submitCheckout() {
             </button>
 
             <p class="plan-option-card__desc">
-              本人確認済みでマッチし、公開を許可したお相手の価値観・性指向などの詳細プロフィールを閲覧できます。
+              本人確認済みでマッチし、公開を許可したお相手の結婚観・ライフスタイル・価値観の詳細プロフィールを閲覧できます。
             </p>
 
             <div
@@ -399,6 +402,50 @@ async function submitCheckout() {
           <div class="plan-summary__total">
             <span>合計（税込）</span>
             <span class="plan-summary__total-amount tabular-nums">¥{{ formatPrice(orderTotal) }}</span>
+          </div>
+        </section>
+
+        <!-- 決済前の安心注記（自動更新なし・男女共通・特商法/規約リンク） -->
+        <section class="plan-reassurance" aria-label="ご利用・お支払いに関する安心案内">
+          <div class="plan-reassurance__head">
+            <IconShieldCheck :size="18" :stroke-width="1.75" class="plan-reassurance__icon" aria-hidden="true" />
+            <h2 class="plan-reassurance__title">安心の明朗会計・自動更新なし</h2>
+          </div>
+          <ul class="plan-reassurance__list">
+            <li>
+              <IconCheck :size="15" :stroke-width="2.2" aria-hidden="true" />
+              <span><strong>自動更新なし（一括買い切り）</strong>：期間終了後は自動でフリープラン（0円）へ移行します。</span>
+            </li>
+            <li>
+              <IconCheck :size="15" :stroke-width="2.2" aria-hidden="true" />
+              <span><strong>成婚料・ポイント課金 0円</strong>：表示金額以外の追加費用はかかりません。</span>
+            </li>
+            <li>
+              <IconCheck :size="15" :stroke-width="2.2" aria-hidden="true" />
+              <span><strong>男女共通料金</strong>：真剣に結婚を考える方同士の出会いのため、男女同額です。</span>
+            </li>
+          </ul>
+          <div v-if="salesDisclosureUrl || termsUrl" class="plan-reassurance__links">
+            <a
+              v-if="salesDisclosureUrl"
+              :href="salesDisclosureUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="plan-reassurance__link"
+            >
+              <span>特定商取引法に基づく表記</span>
+              <IconExternalLink :size="13" :stroke-width="1.75" aria-hidden="true" />
+            </a>
+            <a
+              v-if="termsUrl"
+              :href="termsUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="plan-reassurance__link"
+            >
+              <span>利用規約</span>
+              <IconExternalLink :size="13" :stroke-width="1.75" aria-hidden="true" />
+            </a>
           </div>
         </section>
 

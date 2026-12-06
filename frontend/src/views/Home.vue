@@ -77,7 +77,7 @@ const FEATURES = [
     eyebrow: '誠実な出会い',
     title: '飾らない自分でパートナーと出会う',
     img: '/img/honki-4.webp',
-    text: 'ライトに始めて、プロフィール入力と本人確認を進めることで写真鮮明化やトークが解放。真剣な方同士で安心して向き合えます。',
+    text: '約30秒の無料登録ですぐにお相手を探せます。プロフィール充実や本人確認・独身証明を進めることでトークが解放され、信頼リングも育ちます。',
   },
 ]
 
@@ -121,8 +121,8 @@ const SECURITY_ITEMS = [
   },
   {
     icon: IconUserCheck,
-    title: '本人確認・審査',
-    desc: '身分証明書の承認後にトークと鮮明な写真を解放します。',
+    title: '本人確認・信頼ランク',
+    desc: '身分証明書の承認後にトークを解放。独身証明まで完了するとゴールドランクに。',
   },
   {
     icon: IconHeadset,
@@ -139,7 +139,7 @@ const SECURITY_ITEMS = [
 const FAQS = [
   {
     q: '初期登録にはどのくらいの情報を記入しますか？',
-    a: 'ユーザー名、メールアドレス、パスワードで登録し、メール確認後にお相手を探せます。プロフィールや書類はあとから登録でき、メッセージ送信にはマッチ成立と本人確認の承認が必要です。提出書類に応じた安心バッジも表示されます。',
+    a: 'ニックネーム・メールアドレス・パスワードの3項目だけ、約30秒で無料登録できます。登録後すぐにお相手のプロフィール閲覧や「いいね！」ができ、メッセージ送信にはマッチ成立と本人確認の承認が必要です。提出書類に応じた信頼ランク（ゴールドリング等）も表示されます。',
   },
   {
     q: '婚活専用とのことですが、相談所のようなアドバイザーがつきますか？',
@@ -147,7 +147,7 @@ const FAQS = [
   },
   {
     q: '証明書類はどのようなものが必要ですか？',
-    a: 'メッセージの送信や鮮明な写真の閲覧には身分証明書の審査が必要です。提出できる書類（身分・独身・年収・卒業）と審査状況はプロフィール編集画面で確認できます。',
+    a: 'メッセージの送信には身分証明書の審査が必要です。提出できる書類（身分・独身・年収・卒業）と審査状況はプロフィール編集画面で確認できます。',
   },
   {
     q: '恋愛偏差値®（LCIQ）診断は必ず受ける必要がありますか？',
@@ -319,10 +319,10 @@ onUnmounted(() => {
           <div class="lp-section-head">
             <span class="lp-eyebrow">お相手イメージ</span>
             <h2 id="lp-preview-title" class="lp-section-title">
-              本人確認の完了で、鮮明な写真が解放
+              真剣に結婚を考える会員が活動中
             </h2>
             <p class="lp-section-lead">
-              プライバシーを守るため、登録直後は写真をぼかして表示。本人確認が承認されると鮮明な写真とトークが解放されます。
+              プライバシーを守るため、未登録ページでは写真をぼかして表示しています。無料登録するとすぐにお相手のプロフィールをご覧いただけます。
             </p>
           </div>
 
@@ -362,7 +362,7 @@ onUnmounted(() => {
                   <img :src="u.img" alt="" loading="lazy" class="photo-blurred-img" />
                   <span class="lp-sample-card__pill">
                     <IconLock :size="12" :stroke-width="2" aria-hidden="true" />
-                    <span>本人確認で鮮明に</span>
+                    <span>無料登録で見る</span>
                   </span>
                 </router-link>
               </div>
@@ -377,7 +377,7 @@ onUnmounted(() => {
                   <img :src="u.img" alt="" loading="lazy" class="photo-blurred-img" />
                   <span class="lp-sample-card__pill">
                     <IconLock :size="12" :stroke-width="2" aria-hidden="true" />
-                    <span>本人確認で鮮明に</span>
+                    <span>無料登録で見る</span>
                   </span>
                 </router-link>
               </div>
@@ -409,7 +409,7 @@ onUnmounted(() => {
             <span class="lp-eyebrow">ご利用料金</span>
             <h2 id="lp-price-title" class="lp-section-title">シンプルで明朗な料金プラン</h2>
             <p class="lp-section-lead">
-              煩雑なポイント課金や成婚料はありません。まずは無料プランからお試しいただけます。
+              男女共通料金・自動更新なし（期間終了後は自動でフリープランへ移行）・成婚料0円。まずは無料プランからお試しいただけます。
             </p>
             <p class="lp-footnote">
               ※一般的な結婚相談所の成婚までの費用中央値は約30万円前後（当社調べ：初期費用・月会費・成婚料の合算）。

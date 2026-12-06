@@ -61,7 +61,7 @@ onMounted(() => {
           rel="noopener noreferrer"
           class="lciq-btn-soft"
         >
-          <span>LCIQ診断ページへ進む</span>
+          <span>LCIQ診断ページへ進む（無料・約5〜10分）</span>
           <IconExternalLink :size="16" :stroke-width="1.75" aria-hidden="true" />
         </a>
       </section>
@@ -112,7 +112,7 @@ onMounted(() => {
           rel="noopener noreferrer"
           class="lciq-btn-soft"
         >
-          <span>公式サイトで診断を受ける</span>
+          <span>公式サイトで診断を受ける（無料・約5〜10分）</span>
           <IconExternalLink :size="16" :stroke-width="1.75" aria-hidden="true" />
         </a>
       </section>
@@ -138,8 +138,8 @@ onMounted(() => {
         <p class="lciq-card__text">
           診断が終わったら、プロフィール編集画面からスコアや画像を登録してください。
         </p>
-        <router-link :to="{ name: 'profile-edit' }" class="lciq-btn-primary">
-          <span>プロフィール編集へ進む</span>
+        <router-link :to="{ name: 'profile-edit', query: { tab: 'verify' } }" class="lciq-btn-primary">
+          <span>LCIQスコア・画像を登録する</span>
           <IconChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
         </router-link>
       </section>

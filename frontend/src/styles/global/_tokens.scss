@@ -15,7 +15,7 @@
   /* === Text === */
   --text-primary: #182230;             // 見出し・本文主テキスト（コントラスト比 > 14:1）
   --text-secondary: #4e5d70;           // 補助情報・サブタイトル（コントラスト比 > 6.5:1）
-  --text-muted: #687689;               // 注釈・日時・プレースホルダ（コントラスト比 >= 4.5:1）
+  --text-muted: #5c6a7d;               // 注釈・日時・プレースホルダ（対 --bg-subtle >= 4.9:1）
   --text-inverse: #ffffff;             // 濃色ボタン・写真暗グラデ上の文字
 
   /* === Brand & Accent（既存EXMATCH色を正として継承・洗練） === */
@@ -24,8 +24,8 @@
   --brand-primary-active: #002e45;
   --brand-primary-soft: #eaf2f4;       // 選択チップ・アクティブタブ面
   --brand-accent: #f07884;             // 旧 $pink（いいねアイコン・装飾・ソフト強調）
-  --brand-accent-strong: #d95866;      // 白文字を載せる「いいね」CTA用（視認性強化）
-  --brand-accent-hover: #c54856;
+  --brand-accent-strong: #c63f50;      // 白文字を載せる「いいね」CTA用（AA 4.84:1）
+  --brand-accent-hover: #b23344;
   --brand-accent-soft: #fdf1f2;        // 淡ピンク背景
   --brand-accent-text: #b83b4b;        // 淡ピンク上の濃文字
 
@@ -42,10 +42,12 @@
   --trust-navy-ring: #004c71;
   --trust-navy-soft: #eaf2f4;
   --trust-navy-text: #004c71;
-  --trust-coral-ring: #f07884;
+  --trust-coral-ring: #d65564;
+  --trust-coral-on-ring: #ffffff;
   --trust-coral-soft: #fdf1f2;
   --trust-coral-text: #b83b4b;
   --trust-gold-ring: linear-gradient(135deg, #c9a227 0%, #f1d97a 48%, #b38418 100%);
+  --trust-gold-on-ring: #593f04;
   --trust-gold-border: #d9ba57;
   --trust-gold-solid: #b38418;
   --trust-gold-soft: #fdf8e7;

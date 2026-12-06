@@ -132,7 +132,6 @@ function onUnlockPhoto() {
   >
     <!-- 写真エリア（おすすめカードと完全統一の 4:5 箱造形） -->
     <div class="user-card__media" :class="{ 'photo-blurred-wrap': isBlurred }">
-      <span v-if="isGoldTier" class="user-card__gold-rim" aria-hidden="true" />
       <button
         v-if="isBlurred"
         type="button"
@@ -193,8 +192,8 @@ function onUnlockPhoto() {
       <span
         v-if="isGoldTier"
         class="user-card__gold-pill"
-        :title="props.user?.trust_label || '独身証明・フル確認済'"
-        :aria-label="props.user?.trust_label || '独身証明・フル確認済'"
+        title="フル確認済"
+        aria-label="フル確認済"
       >
         <IconCrown :size="14" :stroke-width="2.1" aria-hidden="true" />
         <span class="user-card__gold-pill-text">フル確認済</span>
@@ -282,12 +281,15 @@ function onUnlockPhoto() {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  transition: transform var(--dur-fast) var(--ease-standard),
-              box-shadow var(--dur-fast) var(--ease-standard);
+  transition: box-shadow var(--dur-fast) var(--ease-standard);
 }
 
-.user-card:active {
-  transform: scale(0.992);
+.user-card__media-link:active .user-card__img {
+  transform: scale(0.988);
+}
+
+.user-card__info:active {
+  opacity: 0.78;
 }
 
 @media (hover: hover) {
@@ -323,6 +325,7 @@ function onUnlockPhoto() {
   object-fit: cover;
   object-position: center top;
   display: block;
+  transition: transform var(--dur-fast) var(--ease-standard);
 }
 
 .user-card__placeholder {
@@ -393,16 +396,6 @@ function onUnlockPhoto() {
 
 .user-card--trust-gold {
   border-color: var(--trust-gold-border);
-  box-shadow: var(--trust-gold-glow);
-}
-
-.user-card__gold-rim {
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 3px;
-  z-index: 2;
-  background: var(--trust-gold-ring);
-  pointer-events: none;
 }
 
 .user-card__gold-pill {
@@ -507,7 +500,7 @@ function onUnlockPhoto() {
   align-items: center;
   gap: var(--space-1);
   font-size: var(--text-sm);
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--text-secondary);
   min-width: 0;
 }
@@ -516,6 +509,22 @@ function onUnlockPhoto() {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.user-card--feed .user-card__tagline {
+  align-items: flex-start;
+}
+
+.user-card--feed .user-card__tagline span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow: hidden;
+}
+
+.user-card--feed .user-card__reason-icon {
+  margin-top: 3px;
 }
 
 .user-card__tagline.is-empty {
@@ -661,11 +670,12 @@ function onUnlockPhoto() {
 
 @media (prefers-reduced-motion: reduce) {
   .user-card,
+  .user-card__img,
   .user-card__btn {
     transition: none;
   }
 
-  .user-card:active,
+  .user-card__media-link:active .user-card__img,
   .user-card__btn:active:not(:disabled) {
     transform: none;
   }

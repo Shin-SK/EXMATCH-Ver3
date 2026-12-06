@@ -120,7 +120,14 @@ def stripe_webhook(request):
             return HttpResponseBadRequest("Missing checkout reference")
 
         User = get_user_model()
-        user = User.objects.get(id=user_id)
+        user = User._base_manager.filter(id=user_id, is_active=True).first()
+        if user is None:
+            ProcessedWebhookEvent.objects.get_or_create(
+                event_id=event_id,
+                defaults={"event_type": event_type},
+            )
+            logger.warning("Webhook event %s skipped: user=%s missing or inactive", event_id, user_id)
+            return HttpResponse(status=200)
 
         metadata = s.get("metadata") or {}
         plan = metadata.get("plan")

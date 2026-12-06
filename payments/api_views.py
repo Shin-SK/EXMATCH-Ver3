@@ -17,11 +17,17 @@ def checkout_offer_version():
 
 class PaymentsCheckoutAPI(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "checkout"
 
     def get_permissions(self):
         if self.request.method in {"GET", "HEAD"}:
             return [AllowAny()]
         return super().get_permissions()
+
+    def get_throttles(self):
+        if self.request.method in {"GET", "HEAD"}:
+            return []
+        return super().get_throttles()
 
     def get(self, request):
         return Response({

@@ -61,7 +61,12 @@ if not SECRET_KEY:
 
 ACCOUNT_DEFAULT_HTTP_PROTOCOL = os.getenv("ACCOUNT_PROTOCOL", "http" if DEBUG else "https")
 
-ALLOWED_HOSTS = [ "127.0.0.1", "localhost", BACKEND_DOMAIN ]
+_extra_hosts = [h.strip() for h in os.getenv("EXTRA_ALLOWED_HOSTS", "").split(",") if h.strip()]
+ALLOWED_HOSTS = [BACKEND_DOMAIN, *_extra_hosts]
+if DEBUG:
+    for _dev_host in ("127.0.0.1", "localhost"):
+        if _dev_host not in ALLOWED_HOSTS:
+            ALLOWED_HOSTS.append(_dev_host)
 
 # ACCOUNT_ADAPTER = 'core.adapters.MyAccountAdapter'    # ★allauthアダプタ有効化
 
@@ -147,35 +152,45 @@ REST_FRAMEWORK = {
         "report":  "20/hour",
         "message": "30/minute",
         "upload":  "20/hour",
+        "checkout": "10/hour",
         "dj_rest_auth": "20/minute",
         "dj_rest_auth_password_reset": "5/hour",
         "dj_rest_auth_register": "10/hour",
     },
+    "NUM_PROXIES": int(os.getenv("DRF_NUM_PROXIES", "1")),
+}
+
+REST_AUTH = {
+    "SESSION_LOGIN": False,
+    "PASSWORD_RESET_CONFIRM_SERIALIZER": "core.api_serializers.TokenRevokingPasswordResetConfirmSerializer",
+    "PASSWORD_CHANGE_SERIALIZER": "core.api_serializers.TokenRevokingPasswordChangeSerializer",
 }
 
 
 AUTH_USER_MODEL = 'accounts.User'
 
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "https://exmatch.netlify.app",
-    FRONTEND_BASE_URL
-]
-CORS_ALLOW_CREDENTIALS = True  # Cookie運ぶなら必須（Tokenでも問題なし）
+_extra_cors = [o.strip().rstrip("/") for o in os.getenv("EXTRA_CORS_ORIGINS", "").split(",") if o.strip()]
+CORS_ALLOWED_ORIGINS = [FRONTEND_BASE_URL, *_extra_cors]
+if DEBUG:
+    for _dev_origin in ("http://localhost:5173", "http://127.0.0.1:5173"):
+        if _dev_origin not in CORS_ALLOWED_ORIGINS:
+            CORS_ALLOWED_ORIGINS.append(_dev_origin)
+CORS_ALLOW_CREDENTIALS = False
 
 # 念のため明示（プリフライトでAuthorization等を許可）
 CORS_ALLOW_HEADERS = list(default_headers) + [
     "authorization", "x-csrftoken", "x-requested-with", "x-silent",
 ]
 
-# 既に入っていればOK
 CSRF_TRUSTED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "https://exmatch.netlify.app",
-    f"{'http' if DEBUG else 'https'}://{BACKEND_DOMAIN}", FRONTEND_BASE_URL
+    f"{'http' if DEBUG else 'https'}://{BACKEND_DOMAIN}",
+    FRONTEND_BASE_URL,
+    *_extra_cors,
 ]
+if DEBUG:
+    for _dev_origin in ("http://localhost:5173", "http://127.0.0.1:5173"):
+        if _dev_origin not in CSRF_TRUSTED_ORIGINS:
+            CSRF_TRUSTED_ORIGINS.append(_dev_origin)
 
 
 TEMPLATES = [
@@ -283,7 +298,7 @@ ACCOUNT_LOGOUT_ON_GET = False
 
 ACCOUNT_EMAIL_SUBJECT_PREFIX = "" 
 
-ACCOUNT_EMAIL_VERIFICATION     = "mandatory"
+ACCOUNT_EMAIL_VERIFICATION     = "optional"
 
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION        = True
 ACCOUNT_EMAIL_CONFIRMATION_USER_ACTIVATION = True

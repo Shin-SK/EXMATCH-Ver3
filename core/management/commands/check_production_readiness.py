@@ -180,11 +180,41 @@ def evaluate_production_readiness() -> list[CheckResult]:
     else:
         add("PASS", "EMAIL", f"EMAIL_BACKEND が設定されています: {email_backend}")
 
+    if any(tok in lower_email for tok in ("post_office", "smtp")):
+        email_host = str(getattr(settings, "EMAIL_HOST", "") or "").strip()
+        if not email_host:
+            add("FAIL", "EMAIL_HOST", "post_office/SMTP バックエンド使用時は EMAIL_HOST の設定が必須です。")
+        elif _is_local_host_or_url(email_host):
+            add("WARN", "EMAIL_HOST", f"EMAIL_HOST がローカルホストになっています: {email_host}")
+        else:
+            add("PASS", "EMAIL_HOST", f"EMAIL_HOST が設定されています: {email_host}")
+
     from_email = str(getattr(settings, "DEFAULT_FROM_EMAIL", "") or "")
     if not from_email or "localhost" in from_email.lower() or "example." in from_email.lower():
         add("WARN", "EMAIL_FROM", f"DEFAULT_FROM_EMAIL を本番ドメインの送信元へ設定してください（現在: {from_email}）。")
     else:
         add("PASS", "EMAIL_FROM", f"送信元メールアドレスが設定されています: {from_email}")
+
+    contact_email = str(getattr(settings, "CONTACT_EMAIL", "") or "").strip()
+    if not contact_email:
+        add("FAIL", "CONTACT_EMAIL", "CONTACT_EMAIL が未設定です。")
+    elif "localhost" in contact_email.lower() or "example." in contact_email.lower():
+        add("WARN", "CONTACT_EMAIL", f"CONTACT_EMAIL を本番ドメインへ設定してください（現在: {contact_email}）。")
+    else:
+        add("PASS", "CONTACT_EMAIL", f"CONTACT_EMAIL が設定されています: {contact_email}")
+
+    try:
+        from django.contrib.sites.models import Site
+        site_id = getattr(settings, "SITE_ID", 1)
+        site = Site.objects.filter(pk=site_id).first()
+        if not site or not site.domain:
+            add("WARN", "SITE", f"django.contrib.sites の Site(id={site_id}) が未登録です。")
+        elif "example.com" in site.domain.lower() or _is_local_host_or_url(site.domain):
+            add("WARN", "SITE", f"Site.domain が開発デフォルトのままです（現在: {site.domain}）。本番ドメインへ更新してください。")
+        else:
+            add("PASS", "SITE", f"Site.domain が本番ドメインで設定されています: {site.domain}")
+    except OperationalError:
+        add("WARN", "SITE", "Site テーブルの確認をスキップしました（DB未準備）。")
 
     # ── g) セキュリティ設定 ──────────────────────────────────────
     if getattr(settings, "ACCOUNT_LOGOUT_ON_GET", False):

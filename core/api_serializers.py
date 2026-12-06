@@ -1,12 +1,17 @@
 # core/api_serializers.py
 from datetime import date
 from allauth.account.models import EmailAddress
+from dj_rest_auth.serializers import (
+    PasswordChangeSerializer as DjRestPasswordChangeSerializer,
+    PasswordResetConfirmSerializer as DjRestPasswordResetConfirmSerializer,
+)
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password as django_validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
+from rest_framework.authtoken.models import Token
 from .models import (
-    GENDER_CHOICES, SEXUAL_OBJECT_CHOICES,
+    BLOOD_TYPE_CHOICES, GENDER_CHOICES, SEXUAL_OBJECT_CHOICES,
     UserProfile, ProfilePhoto, Match, Message, Footprint, Report, ProfileField, VerificationSubmission,
 )
 from .unlock import (
@@ -18,6 +23,30 @@ from .unlock import (
     viewer_is_verified,
 )
 from .utils import geocode_address
+
+
+def round_coord(value):
+    """自宅特定を防ぐため座標を約0.05度（約5km精度）に丸めて保存する。"""
+    if value is None:
+        return None
+    return round(float(value) * 20.0) / 20.0
+
+
+class TokenRevokingPasswordResetConfirmSerializer(DjRestPasswordResetConfirmSerializer):
+    """パスワード再設定確定時に既存の全 DRF Token を失効させる。"""
+
+    def save(self):
+        user = super().save()
+        Token.objects.filter(user=user).delete()
+        return user
+
+
+class TokenRevokingPasswordChangeSerializer(DjRestPasswordChangeSerializer):
+    """パスワード変更時に既存の全 DRF Token を失効させる。"""
+
+    def save(self):
+        super().save()
+        Token.objects.filter(user=self.user).delete()
 
 
 User = get_user_model()
@@ -272,15 +301,23 @@ class PublicProfileSerializer(ProfileSerializer):
         )
 
     def get_viewer_photo_blurred(self, obj):
-        return is_photo_blurred_for_viewer(self.context.get("request"), obj.user_id)
+        return is_photo_blurred_for_viewer(
+            self.context.get("request"), obj.user_id, target_profile=obj,
+        )
 
 
 class ProfileUpdateSerializer(serializers.ModelSerializer):
     # 空文字を null として受け付ける（必須ではないため）
     date_of_birth      = serializers.DateField(required=False, allow_null=True)
-    blood_type         = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=2)
-    gender             = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=10)
-    sexual_object_pref = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=10)
+    blood_type         = serializers.ChoiceField(
+        choices=BLOOD_TYPE_CHOICES, required=False, allow_null=True, allow_blank=True,
+    )
+    gender             = serializers.ChoiceField(
+        choices=GENDER_CHOICES, required=False, allow_null=True, allow_blank=True,
+    )
+    sexual_object_pref = serializers.ChoiceField(
+        choices=SEXUAL_OBJECT_CHOICES, required=False, allow_null=True, allow_blank=True,
+    )
     main_area          = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=100)
     bio                = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=2000)
     nickname           = serializers.CharField(required=False, allow_null=True, allow_blank=True, max_length=50)
@@ -297,6 +334,17 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
             "lciq_score", "share_plus_profile",
         )
 
+    def validate_date_of_birth(self, value):
+        if value is None:
+            return None
+        today = date.today()
+        if value > today:
+            raise serializers.ValidationError("生年月日に未来の日付は指定できません。")
+        age = today.year - value.year - ((today.month, today.day) < (value.month, value.day))
+        if age < 18 or age > 100:
+            raise serializers.ValidationError("18歳以上100歳以下の生年月日を入力してください。")
+        return value
+
     def to_internal_value(self, data):
         # 空文字 → None に正規化（DateField等が "" を弾くため）
         if isinstance(data, dict):
@@ -305,31 +353,37 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         old_area = instance.main_area
+        if "latitude" in validated_data:
+            validated_data["latitude"] = round_coord(validated_data["latitude"])
+        if "longitude" in validated_data:
+            validated_data["longitude"] = round_coord(validated_data["longitude"])
         res = super().update(instance, validated_data)
 
-        # main_area 変更 & 緯度経度未指定なら自動ジオコード（既存動作）
-        from .utils import geocode_address
+        # main_area 変更 & 緯度経度未指定なら自動ジオコード（失敗時は既存座標を壊さない）
         area_changed = "main_area" in validated_data and (validated_data["main_area"] or "") != (old_area or "")
         lat_given    = "latitude" in validated_data
         lon_given    = "longitude" in validated_data
         if area_changed and not (lat_given and lon_given):
-            lat, lon = geocode_address(validated_data["main_area"])
-            instance.latitude = lat
-            instance.longitude = lon
-            instance.save(update_fields=["latitude", "longitude"])
+            if validated_data["main_area"]:
+                lat, lon = geocode_address(validated_data["main_area"])
+                if lat is not None and lon is not None:
+                    instance.latitude = round_coord(lat)
+                    instance.longitude = round_coord(lon)
+                    instance.save(update_fields=["latitude", "longitude"])
         return res
-    
 
 
 class MatchSerializer(serializers.ModelSerializer):
     partner = serializers.SerializerMethodField()
+
     class Meta:
         model  = Match
-        fields = ("id","status","created_at","partner")
+        fields = ("id", "status", "created_at", "partner")
+
     def get_partner(self, obj):
         me = self.context["request"].user
         other = obj.to_user if obj.from_user_id == me.id else obj.from_user
-        return ProfileSerializer(other.userprofile, context=self.context).data
+        return PublicProfileSerializer(other.userprofile, context=self.context).data
     
 
 
@@ -361,7 +415,7 @@ class UserBriefSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = (
-            "id", "username", "nickname", "profile_image_url",
+            "id", "nickname", "profile_image_url",
             "main_area", "age", "lciq_score", "trust_tier", "trust_label",
         )
 
@@ -405,10 +459,10 @@ class UserBriefSerializer(serializers.ModelSerializer):
 
 
 class LikeReceivedSerializer(serializers.ModelSerializer):
-    from_user = ProfileSerializer(source="from_user.userprofile", read_only=True)
+    from_user = PublicProfileSerializer(source="from_user.userprofile", read_only=True)
     class Meta:
         model = Match
-        fields = ("id","from_user","created_at")
+        fields = ("id", "from_user", "created_at")
 
 
 
@@ -454,10 +508,10 @@ class VerificationSubmissionSerializer(serializers.ModelSerializer):
 
 
 class LikeSentSerializer(serializers.ModelSerializer):
-    to_user = ProfileSerializer(source="to_user.userprofile", read_only=True)
+    to_user = PublicProfileSerializer(source="to_user.userprofile", read_only=True)
     class Meta:
         model = Match
-        fields = ("id","to_user","created_at")
+        fields = ("id", "to_user", "created_at")
 
 
 

@@ -246,67 +246,66 @@ onMounted(async () => {
       </div>
     </header>
 
-    <!-- 3セグメントタブ（各44pxタップ領域） -->
-    <div class="likes-hub__tabs" role="tablist" aria-label="いいね・マッチ切替">
-      <button
-        id="likes-tab-received"
-        type="button"
-        role="tab"
-        class="likes-hub__tab"
-        :class="{ 'is-active': activeTab === 'received' }"
-        :aria-selected="activeTab === 'received'"
-        aria-controls="likes-panel-received"
-        @click="selectTab('received')"
-      >
-        <IconHeart :size="16" :stroke-width="1.75" aria-hidden="true" />
-        <span>もらった</span>
-        <span
-          v-if="initialized.received && receivedPaged.totalCount.value > 0"
-          class="likes-hub__tab-badge tabular-nums"
+    <!-- 3セグメントタブ（スティッキー配置・ラベル＋件数ピルで375px余裕幅） -->
+    <div class="likes-hub__tabs-wrap">
+      <div class="likes-hub__tabs" role="tablist" aria-label="いいね・マッチ切替">
+        <button
+          id="likes-tab-received"
+          type="button"
+          role="tab"
+          class="likes-hub__tab"
+          :class="{ 'is-active': activeTab === 'received' }"
+          :aria-selected="activeTab === 'received'"
+          aria-controls="likes-panel-received"
+          @click="selectTab('received')"
         >
-          {{ receivedPaged.totalCount.value > 99 ? '99+' : receivedPaged.totalCount.value }}
-        </span>
-      </button>
+          <span>もらった</span>
+          <span
+            v-if="initialized.received && receivedPaged.totalCount.value > 0"
+            class="likes-hub__tab-badge tabular-nums"
+          >
+            {{ receivedPaged.totalCount.value > 99 ? '99+' : receivedPaged.totalCount.value }}
+          </span>
+        </button>
 
-      <button
-        id="likes-tab-sent"
-        type="button"
-        role="tab"
-        class="likes-hub__tab"
-        :class="{ 'is-active': activeTab === 'sent' }"
-        :aria-selected="activeTab === 'sent'"
-        aria-controls="likes-panel-sent"
-        @click="selectTab('sent')"
-      >
-        <IconHeart :size="16" :stroke-width="1.75" aria-hidden="true" />
-        <span>送った</span>
-        <span
-          v-if="initialized.sent && sentPaged.totalCount.value > 0"
-          class="likes-hub__tab-badge tabular-nums"
+        <button
+          id="likes-tab-sent"
+          type="button"
+          role="tab"
+          class="likes-hub__tab"
+          :class="{ 'is-active': activeTab === 'sent' }"
+          :aria-selected="activeTab === 'sent'"
+          aria-controls="likes-panel-sent"
+          @click="selectTab('sent')"
         >
-          {{ sentPaged.totalCount.value > 99 ? '99+' : sentPaged.totalCount.value }}
-        </span>
-      </button>
+          <span>送った</span>
+          <span
+            v-if="initialized.sent && sentPaged.totalCount.value > 0"
+            class="likes-hub__tab-badge tabular-nums"
+          >
+            {{ sentPaged.totalCount.value > 99 ? '99+' : sentPaged.totalCount.value }}
+          </span>
+        </button>
 
-      <button
-        id="likes-tab-matches"
-        type="button"
-        role="tab"
-        class="likes-hub__tab"
-        :class="{ 'is-active': activeTab === 'matches' }"
-        :aria-selected="activeTab === 'matches'"
-        aria-controls="likes-panel-matches"
-        @click="selectTab('matches')"
-      >
-        <IconHeartHandshake :size="16" :stroke-width="1.75" aria-hidden="true" />
-        <span>マッチ</span>
-        <span
-          v-if="initialized.matches && matchesPaged.totalCount.value > 0"
-          class="likes-hub__tab-badge tabular-nums"
+        <button
+          id="likes-tab-matches"
+          type="button"
+          role="tab"
+          class="likes-hub__tab"
+          :class="{ 'is-active': activeTab === 'matches' }"
+          :aria-selected="activeTab === 'matches'"
+          aria-controls="likes-panel-matches"
+          @click="selectTab('matches')"
         >
-          {{ matchesPaged.totalCount.value > 99 ? '99+' : matchesPaged.totalCount.value }}
-        </span>
-      </button>
+          <span>マッチ</span>
+          <span
+            v-if="initialized.matches && matchesPaged.totalCount.value > 0"
+            class="likes-hub__tab-badge tabular-nums"
+          >
+            {{ matchesPaged.totalCount.value > 99 ? '99+' : matchesPaged.totalCount.value }}
+          </span>
+        </button>
+      </div>
     </div>
 
     <!-- タブ1：もらったいいね -->
@@ -320,7 +319,7 @@ onMounted(async () => {
       <StateFeedback
         v-if="receivedFeedback === 'loading'"
         state="loading"
-        variant="skeleton-cards"
+        variant="skeleton-mini-cards"
         :skeleton-count="6"
         title="もらったいいねを読み込んでいます…"
       />
@@ -388,7 +387,7 @@ onMounted(async () => {
       <StateFeedback
         v-if="sentFeedback === 'loading'"
         state="loading"
-        variant="skeleton-cards"
+        variant="skeleton-mini-cards"
         :skeleton-count="6"
         title="送ったいいねを読み込んでいます…"
       />
@@ -648,7 +647,16 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-/* ── 3-Segment Tabs ── */
+/* ── Sticky 3-Segment Tabs ── */
+.likes-hub__tabs-wrap {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  margin-inline: calc(var(--space-4) * -1);
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg-canvas);
+}
+
 .likes-hub__tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -662,12 +670,12 @@ onMounted(async () => {
 
 .likes-hub__tab {
   min-height: var(--tap-min);
-  padding: var(--space-2) var(--space-1);
+  padding: var(--space-2);
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-secondary);
-  font-size: var(--text-sm);
+  font-size: var(--text-md);
   font-weight: 600;
   display: inline-flex;
   align-items: center;
