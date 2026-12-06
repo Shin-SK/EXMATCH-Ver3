@@ -127,7 +127,14 @@ function isPartnerBlurred(m) {
   return shouldBlurProfilePhoto(partner(m), userStore.me)
 }
 
-function formatDateTime(iso) {
+function formatShortMatchDate(iso) {
+  if (!iso) return ''
+  const match = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (match) return `${match[2]}/${match[3]} マッチ`
+  return String(iso).slice(0, 10)
+}
+
+function formatFullDateTime(iso) {
   if (!iso) return ''
   const match = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/)
   if (match) return `${match[1]}/${match[2]}/${match[3]} ${match[4]}:${match[5]}`
@@ -485,7 +492,7 @@ onMounted(async () => {
               <Avatar
                 :src="$avatar.user(partner(m))"
                 :alt="`${partnerName(m)}さんのプロフィール写真`"
-                :size="50"
+                :size="48"
                 :trust-tier="partner(m).trust_tier || 'none'"
               />
               <span class="likes-hub__avatar-lock" aria-hidden="true">
@@ -502,7 +509,7 @@ onMounted(async () => {
               <Avatar
                 :src="$avatar.user(partner(m))"
                 :alt="`${partnerName(m)}さんのプロフィール写真`"
-                :size="50"
+                :size="48"
                 :trust-tier="partner(m).trust_tier || 'none'"
               />
             </router-link>
@@ -510,20 +517,25 @@ onMounted(async () => {
             <router-link :to="`/users/${partner(m).id}`" class="likes-hub__match-main">
               <span class="likes-hub__match-name-line">
                 <span class="likes-hub__match-name">{{ partnerName(m) }}</span>
+                <span v-if="unread.of(partner(m).id)" class="likes-hub__unread-pill tabular-nums">
+                  {{ unread.of(partner(m).id) > 99 ? '99+' : unread.of(partner(m).id) }}
+                </span>
+              </span>
+              <span class="likes-hub__match-meta-line">
                 <span
                   v-if="partner(m).trust_tier === 'gold'"
                   class="likes-hub__gold-pill"
                   :title="partner(m).trust_label || '独身証明・フル確認済'"
                 >
-                  <IconCrown :size="12" :stroke-width="2" aria-hidden="true" />
+                  <IconCrown :size="11" :stroke-width="2" aria-hidden="true" />
                   <span>ゴールド</span>
                 </span>
-                <span v-if="unread.of(partner(m).id)" class="likes-hub__unread-pill tabular-nums">
-                  {{ unread.of(partner(m).id) > 99 ? '99+' : unread.of(partner(m).id) }}
+                <span
+                  class="likes-hub__match-meta tabular-nums"
+                  :title="formatFullDateTime(m.created_at)"
+                >
+                  {{ formatShortMatchDate(m.created_at) }}
                 </span>
-              </span>
-              <span class="likes-hub__match-meta tabular-nums">
-                マッチ成立 {{ formatDateTime(m.created_at) }}
               </span>
             </router-link>
 
@@ -720,7 +732,7 @@ onMounted(async () => {
 
 .likes-hub__match-row {
   min-height: 76px;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3);
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -775,7 +787,7 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
+  gap: var(--space-1);
   color: inherit;
   text-decoration: none;
 }
@@ -788,6 +800,8 @@ onMounted(async () => {
 }
 
 .likes-hub__match-name {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: var(--text-md);
   font-weight: 700;
   line-height: 1.35;
@@ -795,6 +809,14 @@ onMounted(async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.likes-hub__match-meta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 0;
 }
 
 .likes-hub__gold-pill {
@@ -831,8 +853,6 @@ onMounted(async () => {
   font-size: var(--text-xs);
   line-height: 1.4;
   color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -847,7 +867,6 @@ onMounted(async () => {
 .likes-hub__btn-danger {
   min-height: var(--tap-min);
   min-width: var(--tap-min);
-  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-pill);
   font-size: var(--text-sm);
   font-weight: 600;
@@ -864,6 +883,7 @@ onMounted(async () => {
 }
 
 .likes-hub__btn-primary {
+  padding: var(--space-2) var(--space-3);
   border: 0;
   background: var(--brand-primary);
   color: var(--text-inverse);
@@ -874,6 +894,8 @@ onMounted(async () => {
 }
 
 .likes-hub__btn-danger {
+  width: var(--tap-min);
+  padding: 0;
   border: 1px solid var(--border-default);
   background: var(--bg-surface);
   color: var(--status-danger);

@@ -521,11 +521,12 @@ onMounted(async () => {
 
       <!-- おすすめ横スクロールカード（UserCard 完全同一造形） -->
       <div v-else class="search-reco-track no-scrollbar">
-        <div v-for="item in recos" :key="item.id" class="search-reco-slot">
+        <div v-for="(item, idx) in recos" :key="item.id" class="search-reco-slot">
           <UserCard
             :user="item"
             variant="reco"
             :show-action="false"
+            :eager="idx < 3"
             @unlock="openUnlockSheet($event.feature)"
           />
         </div>
@@ -576,10 +577,11 @@ onMounted(async () => {
     <template v-else>
       <div class="search-feed">
         <UserCard
-          v-for="profile in paged.items.value"
+          v-for="(profile, idx) in paged.items.value"
           :key="profile.id"
           :user="profile"
           variant="feed"
+          :eager="idx < 6"
           :matched="matchedSet.has(profile.id)"
           :liked="likedSet.has(profile.id)"
           :liking="likingSet.has(profile.id)"

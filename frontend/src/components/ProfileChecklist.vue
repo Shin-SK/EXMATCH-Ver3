@@ -262,9 +262,10 @@ const tasks = computed(() => [
     key: 'plus',
     icon: IconHeartPlus,
     title: 'プラスプロフィールを書く',
-    sub: plusFilled.value ? '入力済み' : '価値観・結婚観を伝える',
+    sub: plusFilled.value ? '入力済み' : '任意：価値観・結婚観を伝える',
     statusLabel: '',
     statusTone: '',
+    optional: true,
     done: plusFilled.value,
     actionable: !plusFilled.value,
     detail: '「違った」と言いにくい結婚観や価値観を事前に共有でき、本当に合うお相手と出会いやすくなります。',
@@ -276,9 +277,10 @@ const tasks = computed(() => [
     key: 'standard',
     icon: IconCrown,
     title: 'スタンダードプランを確認する',
-    sub: isStandard.value ? 'ご利用中' : '2通目以降のメッセージを続ける',
+    sub: isStandard.value ? 'ご利用中' : '任意：2通目以降のメッセージを続ける',
     statusLabel: '',
     statusTone: '',
+    optional: true,
     done: isStandard.value,
     actionable: !isStandard.value,
     detail: '本人確認の承認後、マッチしたお相手に2通目以降のメッセージを送ってやり取りを深められます。',
@@ -291,6 +293,8 @@ const tasks = computed(() => [
 const totalCount = computed(() => tasks.value.length)
 const doneCount = computed(() => tasks.value.filter((t) => t.done).length)
 const remainingCount = computed(() => totalCount.value - doneCount.value)
+const coreRemainingCount = computed(() => tasks.value.filter((t) => !t.optional && !t.done).length)
+const optionalRemainingCount = computed(() => tasks.value.filter((t) => t.optional && !t.done).length)
 const isAllDone = computed(() => remainingCount.value === 0)
 const percent = computed(() => Math.round((doneCount.value / totalCount.value) * 100))
 
@@ -312,7 +316,12 @@ const nextActionTask = computed(() => {
 
 const progressHeading = computed(() => {
   if (isAllDone.value) return 'プロフィール・信頼設定はすべて完了しています'
-  if (isGold.value) return `ゴールド達成済み（残り${remainingCount.value}ステップ）`
+  if (isGold.value && coreRemainingCount.value === 0) {
+    return optionalRemainingCount.value > 0
+      ? `ゴールド達成済み（任意項目 あと${optionalRemainingCount.value}件）`
+      : 'ゴールド達成済み'
+  }
+  if (isGold.value) return `ゴールド達成済み（残り${remainingCount.value}件）`
   if (!isVerified.value && identifyStatus.value === IDENTIFY_STATUS.PENDING) {
     return `本人確認を審査中（残り${remainingCount.value}ステップ）`
   }

@@ -33,6 +33,7 @@ const props = defineProps({
     validator: (v) => ['feed', 'reco', 'compact'].includes(v),
   },
   showAction: { type: Boolean, default: null },
+  eager: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['like', 'message', 'open', 'unlock'])
@@ -144,7 +145,9 @@ function onUnlockPhoto() {
           :src="photoUrl"
           :alt="`${name}さんのプロフィール写真`"
           class="user-card__img photo-blurred-img"
-          loading="lazy"
+          :loading="props.eager ? 'eager' : 'lazy'"
+          :fetchpriority="props.eager ? 'high' : undefined"
+          decoding="async"
           @error="imgError = true"
         />
         <div v-else class="user-card__placeholder" aria-hidden="true">
@@ -171,7 +174,9 @@ function onUnlockPhoto() {
           :src="photoUrl"
           :alt="`${name}さんのプロフィール写真`"
           class="user-card__img"
-          loading="lazy"
+          :loading="props.eager ? 'eager' : 'lazy'"
+          :fetchpriority="props.eager ? 'high' : undefined"
+          decoding="async"
           @error="imgError = true"
         />
         <div v-else class="user-card__placeholder" aria-hidden="true">
