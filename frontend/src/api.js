@@ -212,6 +212,10 @@ export const fetchProfiles = (params = {}, page = 1) =>
 export const updateMe = (payload) =>
   api.patch('me/', payload).then(r => r.data)
 
+// 退会（アカウント削除・ソフトデリート）
+export const deactivateMe = () =>
+  api.post('me/deactivate/').then(r => r.data)
+
 // カスタム項目（動的フィールド）更新
 export const updateMyCustomFields = (values) =>
   api.patch('me/custom-fields/', values).then(r => r.data)

@@ -1,8 +1,15 @@
 <!-- frontend/src/views/Questions.vue -->
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { IconArrowLeft, IconChevronDown, IconLock } from '@tabler/icons-vue'
+import {
+  IconArrowLeft,
+  IconCheck,
+  IconChevronDown,
+  IconCircleCheckFilled,
+  IconLoader2,
+  IconLock,
+} from '@tabler/icons-vue'
 import { fetchProfileFields, fetchMyCustomFields, updateMyCustomFields } from '@/api'
 import StateFeedback from '@/components/StateFeedback.vue'
 
@@ -15,20 +22,42 @@ const savedValues = {}
 const loading = ref(true)
 const loadError = ref('')
 const saving = ref({})
+const savedNotice = ref({})
 const err = ref('')
 const openKey = ref(null)
 const itemRefs = ref({})
+const noticeTimers = {}
 
 const toChoices = (v) =>
   Array.isArray(v) ? v : (v || '').split('\n').filter((s) => s.trim())
 const listify = (d) => (Array.isArray(d) ? d : (d?.results || d?.items || []))
 
 const answeredCount = computed(
-  () => fields.value.filter((f) => Boolean(vals.value[f.field_key])).length
+  () => fields.value.filter((f) => Boolean(vals.value[f.field_key])).length,
+)
+const allAnswered = computed(
+  () => fields.value.length > 0 && answeredCount.value === fields.value.length,
 )
 const progressPercent = computed(() => {
   if (!fields.value.length) return 0
   return Math.round((answeredCount.value / fields.value.length) * 100)
+})
+
+function flashSaved(fieldKey) {
+  if (noticeTimers[fieldKey]) clearTimeout(noticeTimers[fieldKey])
+  savedNotice.value = { ...savedNotice.value, [fieldKey]: true }
+  noticeTimers[fieldKey] = setTimeout(() => {
+    const next = { ...savedNotice.value }
+    delete next[fieldKey]
+    savedNotice.value = next
+    delete noticeTimers[fieldKey]
+  }, 1800)
+}
+
+onBeforeUnmount(() => {
+  for (const key of Object.keys(noticeTimers)) {
+    clearTimeout(noticeTimers[key])
+  }
 })
 
 async function load() {
@@ -91,6 +120,7 @@ async function onSelect(fieldKey) {
   try {
     await updateMyCustomFields({ [fieldKey]: answer })
     savedValues[fieldKey] = answer
+    flashSaved(fieldKey)
 
     const currentIndex = fields.value.findIndex((f) => f.field_key === fieldKey)
     const nextField = fields.value[currentIndex + 1]
@@ -110,32 +140,40 @@ async function onSelect(fieldKey) {
 
 <template>
   <div class="ob-page">
-    <header class="ob-topbar">
-      <button type="button" class="ob-icon-btn" aria-label="戻る" @click="goBack">
-        <IconArrowLeft :size="22" :stroke-width="1.75" aria-hidden="true" />
-      </button>
-      <h1 class="ob-topbar__title">価値観診断</h1>
-      <span v-if="fields.length" class="ob-topbar__badge tabular-nums">
-        {{ answeredCount }} / {{ fields.length }}
-      </span>
-      <span v-else class="ob-topbar__spacer" aria-hidden="true" />
+    <header class="ob-topbar ob-topbar--stacked">
+      <div class="ob-topbar__row">
+        <button type="button" class="ob-icon-btn" aria-label="戻る" @click="goBack">
+          <IconArrowLeft :size="22" :stroke-width="1.75" aria-hidden="true" />
+        </button>
+        <h1 class="ob-topbar__title">価値観診断</h1>
+        <span
+          v-if="fields.length"
+          class="ob-topbar__badge tabular-nums"
+          :class="{ 'is-complete': allAnswered }"
+        >
+          {{ answeredCount }} / {{ fields.length }} 回答済み
+        </span>
+        <span v-else class="ob-topbar__spacer" aria-hidden="true" />
+      </div>
+
+      <div
+        v-if="fields.length"
+        class="ob-topbar__progress"
+        role="progressbar"
+        :aria-valuenow="answeredCount"
+        :aria-valuemin="0"
+        :aria-valuemax="fields.length"
+        :aria-label="`価値観診断の回答進捗 ${answeredCount} / ${fields.length}`"
+      >
+        <div class="ob-progress-fill" :style="{ width: `${progressPercent}%` }" />
+      </div>
     </header>
 
     <div class="ob-body">
       <div class="ob-intro">
         <p class="ob-lead">
-          回答が増えるほど、価値観の近いお相手をおすすめしやすくなります。選択すると自動で保存されます。
+          回答が増えるほど、価値観の近いお相手をおすすめしやすくなります。選ぶだけで自動保存されます。
         </p>
-        <div
-          v-if="fields.length"
-          class="ob-progress-track"
-          role="progressbar"
-          :aria-valuenow="answeredCount"
-          :aria-valuemin="0"
-          :aria-valuemax="fields.length"
-        >
-          <div class="ob-progress-fill" :style="{ width: `${progressPercent}%` }" />
-        </div>
       </div>
 
       <StateFeedback
@@ -158,6 +196,13 @@ async function onSelect(fieldKey) {
       <template v-else>
         <p v-if="err" class="ob-error" role="alert">{{ err }}</p>
 
+        <div v-if="allAnswered" class="q-complete-banner" role="status">
+          <IconCircleCheckFilled :size="20" class="q-complete-banner__icon" aria-hidden="true" />
+          <div class="q-complete-banner__text">
+            すべての質問に回答済みです。いつでも選び直せます。
+          </div>
+        </div>
+
         <StateFeedback
           v-if="fields.length === 0"
           state="empty"
@@ -168,10 +213,14 @@ async function onSelect(fieldKey) {
         <!-- normalカテゴリ -->
         <div v-else class="q-list">
           <section
-            v-for="f in fields"
+            v-for="(f, idx) in fields"
             :key="f.field_key"
             :ref="(el) => setItemRef(el, f.field_key)"
             class="q-item"
+            :class="{
+              'is-open': openKey === f.field_key,
+              'is-answered': Boolean(vals[f.field_key]),
+            }"
           >
             <button
               type="button"
@@ -179,10 +228,28 @@ async function onSelect(fieldKey) {
               :aria-expanded="openKey === f.field_key"
               @click="toggleOpen(f.field_key)"
             >
+              <span class="q-item__num tabular-nums" aria-hidden="true">
+                <IconCheck v-if="vals[f.field_key]" :size="14" :stroke-width="2.5" />
+                <template v-else>{{ idx + 1 }}</template>
+              </span>
+
               <span class="q-item__head">
                 <span class="q-item__label">{{ f.field_label }}</span>
-                <span v-if="vals[f.field_key]" class="q-item__answer">{{ vals[f.field_key] }}</span>
+                <span class="q-item__meta-row">
+                  <span v-if="vals[f.field_key]" class="q-item__answer">{{ vals[f.field_key] }}</span>
+                  <span v-else class="q-item__unanswered">未回答</span>
+
+                  <span v-if="saving[f.field_key]" class="q-save-status q-save-status--saving" role="status">
+                    <IconLoader2 :size="13" :stroke-width="2" class="ob-spin" aria-hidden="true" />
+                    <span>保存中…</span>
+                  </span>
+                  <span v-else-if="savedNotice[f.field_key]" class="q-save-status q-save-status--saved" role="status">
+                    <IconCheck :size="13" :stroke-width="2.5" aria-hidden="true" />
+                    <span>保存しました</span>
+                  </span>
+                </span>
               </span>
+
               <IconChevronDown
                 :size="20"
                 :stroke-width="1.75"
@@ -193,13 +260,12 @@ async function onSelect(fieldKey) {
             </button>
 
             <div v-show="openKey === f.field_key" class="q-item__body">
-              <p v-if="saving[f.field_key]" class="q-item__saving">保存中…</p>
-              <div class="q-choices" role="radiogroup" :aria-label="f.field_label">
+              <div class="q-choices q-choices--cards" role="radiogroup" :aria-label="f.field_label">
                 <label
                   v-for="(c, i) in toChoices(f.choices)"
                   :key="c"
                   :for="`q-${f.field_key}-${i}`"
-                  class="ob-option"
+                  class="q-choice-card"
                   :class="{
                     'is-selected': vals[f.field_key] === c,
                     'is-disabled': Boolean(saving[f.field_key]),
@@ -215,7 +281,10 @@ async function onSelect(fieldKey) {
                     :disabled="Boolean(saving[f.field_key])"
                     @change="onSelect(f.field_key)"
                   />
-                  <span>{{ c }}</span>
+                  <span class="q-choice-card__label">{{ c }}</span>
+                  <span class="q-choice-card__check" aria-hidden="true">
+                    <IconCheck v-if="vals[f.field_key] === c" :size="15" :stroke-width="2.5" />
+                  </span>
                 </label>
               </div>
             </div>

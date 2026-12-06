@@ -1,8 +1,13 @@
 <!-- frontend/src/views/RequiredQuestions.vue -->
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { IconArrowLeft, IconCircleCheckFilled } from '@tabler/icons-vue'
+import {
+  IconArrowLeft,
+  IconCheck,
+  IconCircleCheckFilled,
+  IconLoader2,
+} from '@tabler/icons-vue'
 import { fetchProfileFields, fetchMyCustomFields, updateMyCustomFields } from '@/api'
 import StateFeedback from '@/components/StateFeedback.vue'
 
@@ -22,22 +27,42 @@ const vals = ref({})
 const savedValues = {}
 const loading = ref(true)
 const loadError = ref('')
-const saving = ref(false)
+const savingMap = ref({})
+const savedNotice = ref({})
 const err = ref('')
+const noticeTimers = {}
 
 const toChoices = (v) =>
   Array.isArray(v) ? v : (v || '').split('\n').filter((s) => s.trim())
 const listify = (d) => (Array.isArray(d) ? d : (d?.results || d?.items || []))
 
+const anySaving = computed(() => Object.values(savingMap.value).some(Boolean))
 const answeredCount = computed(
-  () => fields.value.filter((f) => Boolean(vals.value[f.field_key])).length
+  () => fields.value.filter((f) => Boolean(vals.value[f.field_key])).length,
 )
 const allAnswered = computed(
-  () => fields.value.length > 0 && answeredCount.value === fields.value.length
+  () => fields.value.length > 0 && answeredCount.value === fields.value.length,
 )
 const progressPercent = computed(() => {
   if (!fields.value.length) return 0
   return Math.round((answeredCount.value / fields.value.length) * 100)
+})
+
+function flashSaved(fieldKey) {
+  if (noticeTimers[fieldKey]) clearTimeout(noticeTimers[fieldKey])
+  savedNotice.value = { ...savedNotice.value, [fieldKey]: true }
+  noticeTimers[fieldKey] = setTimeout(() => {
+    const next = { ...savedNotice.value }
+    delete next[fieldKey]
+    savedNotice.value = next
+    delete noticeTimers[fieldKey]
+  }, 1800)
+}
+
+onBeforeUnmount(() => {
+  for (const key of Object.keys(noticeTimers)) {
+    clearTimeout(noticeTimers[key])
+  }
 })
 
 async function load() {
@@ -69,22 +94,23 @@ async function load() {
 onMounted(load)
 
 async function onSelect(fieldKey) {
-  saving.value = true
+  savingMap.value = { ...savingMap.value, [fieldKey]: true }
   err.value = ''
   const answer = vals.value[fieldKey]
   try {
     await updateMyCustomFields({ [fieldKey]: answer })
     savedValues[fieldKey] = answer
+    flashSaved(fieldKey)
   } catch {
     vals.value[fieldKey] = savedValues[fieldKey]
     err.value = '回答を保存できませんでした。もう一度選択してください。'
   } finally {
-    saving.value = false
+    savingMap.value = { ...savingMap.value, [fieldKey]: false }
   }
 }
 
 function goNext() {
-  if (!allAnswered.value || saving.value) return
+  if (!allAnswered.value || anySaving.value) return
   router.push('/mypage')
 }
 
@@ -95,32 +121,40 @@ function skip() {
 
 <template>
   <div class="ob-page">
-    <header class="ob-topbar">
-      <button type="button" class="ob-icon-btn" aria-label="マイページへ戻る" @click="skip">
-        <IconArrowLeft :size="22" :stroke-width="1.75" aria-hidden="true" />
-      </button>
-      <h1 class="ob-topbar__title">おすすめ用プロフィール</h1>
-      <span v-if="fields.length" class="ob-topbar__badge tabular-nums">
-        {{ answeredCount }} / {{ fields.length }}
-      </span>
-      <span v-else class="ob-topbar__spacer" aria-hidden="true" />
+    <header class="ob-topbar ob-topbar--stacked">
+      <div class="ob-topbar__row">
+        <button type="button" class="ob-icon-btn" aria-label="マイページへ戻る" @click="skip">
+          <IconArrowLeft :size="22" :stroke-width="1.75" aria-hidden="true" />
+        </button>
+        <h1 class="ob-topbar__title">おすすめ用プロフィール</h1>
+        <span
+          v-if="fields.length"
+          class="ob-topbar__badge tabular-nums"
+          :class="{ 'is-complete': allAnswered }"
+        >
+          {{ answeredCount }} / {{ fields.length }} 回答済み
+        </span>
+        <span v-else class="ob-topbar__spacer" aria-hidden="true" />
+      </div>
+
+      <div
+        v-if="fields.length"
+        class="ob-topbar__progress"
+        role="progressbar"
+        :aria-valuenow="answeredCount"
+        :aria-valuemin="0"
+        :aria-valuemax="fields.length"
+        :aria-label="`おすすめ用プロフィールの回答進捗 ${answeredCount} / ${fields.length}`"
+      >
+        <div class="ob-progress-fill" :style="{ width: `${progressPercent}%` }" />
+      </div>
     </header>
 
     <div class="ob-body">
       <div class="ob-intro">
         <p class="ob-lead">
-          回答するとおすすめの精度が高まります。あとからいつでも変更できます。
+          回答するとおすすめの精度が高まります。選択するだけで自動保存され、あとからいつでも変更できます。
         </p>
-        <div
-          v-if="fields.length"
-          class="ob-progress-track"
-          role="progressbar"
-          :aria-valuenow="answeredCount"
-          :aria-valuemin="0"
-          :aria-valuemax="fields.length"
-        >
-          <div class="ob-progress-fill" :style="{ width: `${progressPercent}%` }" />
-        </div>
       </div>
 
       <StateFeedback
@@ -150,26 +184,38 @@ function skip() {
         />
 
         <div v-else class="q-list">
-          <section v-for="f in fields" :key="f.field_key" class="q-card-static">
+          <section v-for="(f, idx) in fields" :key="f.field_key" class="q-card-static">
             <div class="q-card-static__head">
-              <span class="q-item__label">{{ f.field_label }}</span>
+              <div class="q-card-static__title-group">
+                <span class="q-card-static__num tabular-nums">Q{{ idx + 1 }}</span>
+                <span class="q-item__label">{{ f.field_label }}</span>
+              </div>
+
+              <span v-if="savingMap[f.field_key]" class="q-save-status q-save-status--saving" role="status">
+                <IconLoader2 :size="13" :stroke-width="2" class="ob-spin" aria-hidden="true" />
+                <span>保存中…</span>
+              </span>
+              <span v-else-if="savedNotice[f.field_key]" class="q-save-status q-save-status--saved" role="status">
+                <IconCheck :size="13" :stroke-width="2.5" aria-hidden="true" />
+                <span>保存しました</span>
+              </span>
               <IconCircleCheckFilled
-                v-if="vals[f.field_key]"
+                v-else-if="vals[f.field_key]"
                 :size="18"
                 class="q-card-static__done"
                 aria-hidden="true"
               />
             </div>
 
-            <div class="q-choices" role="radiogroup" :aria-label="f.field_label">
+            <div class="q-choices q-choices--cards" role="radiogroup" :aria-label="f.field_label">
               <label
                 v-for="(c, i) in toChoices(f.choices)"
                 :key="c"
                 :for="`req-${f.field_key}-${i}`"
-                class="ob-option"
+                class="q-choice-card"
                 :class="{
                   'is-selected': vals[f.field_key] === c,
-                  'is-disabled': saving,
+                  'is-disabled': Boolean(savingMap[f.field_key]),
                 }"
               >
                 <input
@@ -179,10 +225,13 @@ function skip() {
                   :name="`req-${f.field_key}`"
                   :value="c"
                   class="visually-hidden"
-                  :disabled="saving"
+                  :disabled="Boolean(savingMap[f.field_key])"
                   @change="onSelect(f.field_key)"
                 />
-                <span>{{ c }}</span>
+                <span class="q-choice-card__label">{{ c }}</span>
+                <span class="q-choice-card__check" aria-hidden="true">
+                  <IconCheck v-if="vals[f.field_key] === c" :size="15" :stroke-width="2.5" />
+                </span>
               </label>
             </div>
           </section>
@@ -192,12 +241,12 @@ function skip() {
           <button
             type="button"
             class="ob-btn-primary"
-            :disabled="!allAnswered || saving"
+            :disabled="!allAnswered || anySaving"
             @click="goNext"
           >
             マイページへ進む
           </button>
-          <button type="button" class="ob-btn-ghost" :disabled="saving" @click="skip">
+          <button type="button" class="ob-btn-ghost" :disabled="anySaving" @click="skip">
             スキップしてマイページへ
           </button>
         </div>

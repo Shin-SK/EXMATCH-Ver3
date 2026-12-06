@@ -1529,3 +1529,120 @@ class SecurityHardeningTestCase(LocalMediaTestCase):
             ).status_code,
             404,
         )
+
+
+# ====================================================================== #
+# 本番準備自動診断コマンド（check_production_readiness）テスト
+# ====================================================================== #
+class ProductionReadinessCommandTestCase(TestCase):
+    def _safe_settings(self, **overrides):
+        base = {
+            "DEBUG": False,
+            "SECRET_KEY": "p" * 48,
+            "ALLOWED_HOSTS": ["api.exmatch.jp"],
+            "FRONTEND_BASE_URL": "https://exmatch.jp",
+            "CORS_ALLOWED_ORIGINS": ["https://exmatch.jp"],
+            "CSRF_TRUSTED_ORIGINS": ["https://api.exmatch.jp", "https://exmatch.jp"],
+            "STORAGES": {
+                "default": {"BACKEND": "cloudinary_storage.storage.MediaCloudinaryStorage"},
+                "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
+            },
+            "CLOUDINARY_STORAGE": {
+                "CLOUD_NAME": "prod-cloud",
+                "API_KEY": "prod-key",
+                "API_SECRET": "prod-secret",
+            },
+            "STRIPE_PUBLIC_KEY": "pk_live_1234567890",
+            "STRIPE_SECRET_KEY": "sk_live_1234567890",
+            "STRIPE_ENDPOINT_SECRET": "whsec_prod_1234567890",
+            "OPTION_DISCOUNT_ACTIVE": True,
+            "STRIPE_PRICE_IDS": {
+                "standard_1m": "price_live_1m",
+                "standard_3m": "price_live_3m",
+                "standard_6m": "price_live_6m",
+                "standard_12m": "price_live_12m",
+                "plus_1m_half": "price_live_p1",
+                "plus_3m_half": "price_live_p3",
+                "plus_6m_half": "price_live_p6",
+                "plus_12m_half": "price_live_p12",
+            },
+            "EMAIL_BACKEND": "post_office.EmailBackend",
+            "DEFAULT_FROM_EMAIL": "EXMATCH <no-reply@exmatch.jp>",
+            "ACCOUNT_LOGOUT_ON_GET": False,
+            "ACCOUNT_DEFAULT_HTTP_PROTOCOL": "https",
+            "SESSION_COOKIE_SECURE": True,
+            "CSRF_COOKIE_SECURE": True,
+            "SECURE_HSTS_SECONDS": 31536000,
+        }
+        base.update(overrides)
+        return base
+
+    def test_safe_production_settings_pass_even_with_strict(self):
+        out = StringIO()
+        with (
+            override_settings(**self._safe_settings()),
+            patch("core.management.commands.check_production_readiness.MigrationExecutor") as mock_exec,
+            patch(
+                "core.management.commands.check_production_readiness._default_db_engine",
+                return_value="django.db.backends.postgresql",
+            ),
+        ):
+            mock_exec.return_value.migration_plan.return_value = []
+            call_command("check_production_readiness", strict=True, stdout=out)
+        text = out.getvalue()
+        self.assertIn("FAIL=0", text)
+        self.assertIn("WARN=0", text)
+
+    def test_dangerous_debug_and_secret_key_fail(self):
+        out = StringIO()
+        with override_settings(**self._safe_settings(DEBUG=True, SECRET_KEY="insecure-dev-key")):
+            with self.assertRaises(CommandError):
+                call_command("check_production_readiness", stdout=out)
+        text = out.getvalue()
+        self.assertIn("[FAIL] (DEBUG)", text)
+        self.assertIn("[FAIL] (SECRET_KEY)", text)
+
+    def test_live_stripe_without_prices_or_webhook_fails(self):
+        out = StringIO()
+        with override_settings(
+            **self._safe_settings(
+                STRIPE_SECRET_KEY="sk_live_missing_prices",
+                STRIPE_ENDPOINT_SECRET="",
+                STRIPE_PRICE_IDS={},
+            )
+        ):
+            with self.assertRaises(CommandError):
+                call_command("check_production_readiness", stdout=out)
+        text = out.getvalue()
+        self.assertIn("[FAIL] (STRIPE_WEBHOOK)", text)
+        self.assertIn("[FAIL] (STRIPE_PRICES)", text)
+
+    def test_stripe_test_key_warns_and_fails_only_in_strict_mode(self):
+        out = StringIO()
+        with (
+            override_settings(**self._safe_settings(STRIPE_SECRET_KEY="sk_test_123")),
+            patch("core.management.commands.check_production_readiness.MigrationExecutor") as mock_exec,
+            patch(
+                "core.management.commands.check_production_readiness._default_db_engine",
+                return_value="django.db.backends.postgresql",
+            ),
+        ):
+            mock_exec.return_value.migration_plan.return_value = []
+            call_command("check_production_readiness", stdout=out)
+            self.assertIn("[WARN] (STRIPE)", out.getvalue())
+            with self.assertRaises(CommandError):
+                call_command("check_production_readiness", strict=True, stdout=StringIO())
+
+    def test_unapplied_migrations_fail(self):
+        from types import SimpleNamespace
+
+        out = StringIO()
+        fake_migration = SimpleNamespace(app_label="core", name="9999_pending")
+        with (
+            override_settings(**self._safe_settings()),
+            patch("core.management.commands.check_production_readiness.MigrationExecutor") as mock_exec,
+        ):
+            mock_exec.return_value.migration_plan.return_value = [(fake_migration, False)]
+            with self.assertRaises(CommandError):
+                call_command("check_production_readiness", stdout=out)
+        self.assertIn("[FAIL] (MIGRATIONS)", out.getvalue())

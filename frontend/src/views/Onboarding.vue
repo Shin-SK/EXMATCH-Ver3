@@ -5,12 +5,13 @@ import { useRouter } from 'vue-router'
 import {
   IconArrowLeft,
   IconCameraPlus,
+  IconCheck,
   IconCircleCheck,
   IconSparkles,
 } from '@tabler/icons-vue'
 import { useUser } from '@/stores/useUser'
 import { GENDER_OPTIONS, SEXUAL_PREF_OPTIONS } from '@/plugins/choices'
-import { api } from '@/api'
+import { api, extractApiError } from '@/api'
 import ImageCropModal from '@/components/ImageCropModal.vue'
 import StateFeedback from '@/components/StateFeedback.vue'
 
@@ -50,7 +51,7 @@ watch(
       form.value.date_of_birth = ''
     }
   },
-  { deep: true }
+  { deep: true },
 )
 
 const sending = ref(false)
@@ -63,8 +64,6 @@ const showAvatarCrop = ref(false)
 // LCIQ画像 Crop
 const lciqFile = ref(null)
 const showLciqCrop = ref(false)
-
-const progressPercent = computed(() => Math.round((step.value / TOTAL_STEPS) * 100))
 
 async function reloadMe() {
   loadError.value = ''
@@ -92,7 +91,7 @@ async function reloadMe() {
 onMounted(reloadMe)
 
 const step1Valid = computed(
-  () => Boolean(form.value.nickname?.trim()) && Boolean(form.value.sexual_object_pref)
+  () => Boolean(form.value.nickname?.trim()) && Boolean(form.value.sexual_object_pref),
 )
 
 const canNext = computed(() => {
@@ -135,7 +134,7 @@ async function saveProgress() {
       me.value = updated
     }
   } catch (e) {
-    err.value = e?.response?.data?.detail || '保存に失敗しました。入力内容をご確認ください。'
+    err.value = extractApiError(e, '保存に失敗しました。入力内容をご確認ください。')
   } finally {
     sending.value = false
   }
@@ -163,7 +162,7 @@ async function onAvatarCropConfirm(croppedFile) {
     userStore.setMe(data)
     me.value = data
   } catch (e) {
-    err.value = e?.response?.data?.detail || '画像のアップロードに失敗しました。'
+    err.value = extractApiError(e, '画像のアップロードに失敗しました。')
   } finally {
     sending.value = false
   }
@@ -196,7 +195,7 @@ async function onLciqCropConfirm(croppedFile) {
     userStore.setMe(data)
     me.value = data
   } catch (e) {
-    err.value = e?.response?.data?.detail || 'LCIQ画像のアップロードに失敗しました。'
+    err.value = extractApiError(e, 'LCIQ画像のアップロードに失敗しました。')
   } finally {
     sending.value = false
   }
@@ -207,10 +206,11 @@ function onLciqCropCancel() {
   lciqFile.value = null
 }
 
-async function finish() {
+async function finish(destination = '/search') {
+  if (sending.value) return
   await saveProgress()
   if (err.value) return
-  router.push('/mypage')
+  router.push(destination)
 }
 </script>
 
@@ -232,13 +232,22 @@ async function finish() {
       <div class="ob-topbar__center">
         <span class="ob-topbar__step tabular-nums">ステップ {{ step }} / {{ TOTAL_STEPS }}</span>
         <div
-          class="ob-progress-track"
+          class="ob-step-bars"
           role="progressbar"
           :aria-valuenow="step"
           :aria-valuemin="1"
           :aria-valuemax="TOTAL_STEPS"
+          :aria-label="`初期設定 ステップ ${step} / ${TOTAL_STEPS}`"
         >
-          <div class="ob-progress-fill" :style="{ width: `${progressPercent}%` }" />
+          <span
+            v-for="n in TOTAL_STEPS"
+            :key="n"
+            class="ob-step-bar"
+            :class="{
+              'is-done': n < step,
+              'is-current': n === step,
+            }"
+          />
         </div>
       </div>
 
@@ -276,14 +285,14 @@ async function finish() {
           <div class="ob-field">
             <label for="ob-nickname" class="ob-label">
               <span>ニックネーム</span>
-              <span class="ob-req" aria-hidden="true">*</span>
+              <span class="ob-req-pill">必須</span>
             </label>
             <p class="ob-hint">本名でなくて大丈夫です。あとからいつでも変更できます。</p>
             <input
               id="ob-nickname"
               v-model.trim="form.nickname"
               type="text"
-              class="form-control"
+              class="ob-input"
               maxlength="50"
               placeholder="例：たろう"
             />
@@ -292,7 +301,7 @@ async function finish() {
           <div class="ob-field">
             <span class="ob-label">
               <span>お相手の対象</span>
-              <span class="ob-req" aria-hidden="true">*</span>
+              <span class="ob-req-pill">必須</span>
             </span>
             <p class="ob-hint">出会いを希望する性別を選んでください。</p>
             <div class="ob-split" role="radiogroup" aria-label="お相手の対象">
@@ -310,6 +319,12 @@ async function finish() {
                   name="sexual_object_pref"
                   :value="p.value"
                   class="visually-hidden"
+                />
+                <IconCheck
+                  v-if="form.sexual_object_pref === p.value"
+                  :size="16"
+                  :stroke-width="2.25"
+                  aria-hidden="true"
                 />
                 <span>{{ p.label }}</span>
               </label>
@@ -356,7 +371,7 @@ async function finish() {
       <template v-else-if="step === 3">
         <div class="ob-intro">
           <h1 class="ob-heading">基本情報</h1>
-          <p class="ob-lead">分かる範囲で大丈夫です。お相手探しの精度が高まります。</p>
+          <p class="ob-lead">分かる範囲で大丈夫です。入力するほどおすすめ精度と信頼度が上がります。</p>
         </div>
 
         <section class="ob-card">
@@ -377,6 +392,12 @@ async function finish() {
                   name="gender"
                   :value="g.value"
                   class="visually-hidden"
+                />
+                <IconCheck
+                  v-if="form.gender === g.value"
+                  :size="16"
+                  :stroke-width="2.25"
+                  aria-hidden="true"
                 />
                 <span>{{ g.label }}</span>
               </label>
@@ -401,7 +422,7 @@ async function finish() {
                   :value="b"
                   class="visually-hidden"
                 />
-                <span>{{ b }}</span>
+                <span>{{ b }}型</span>
               </label>
             </div>
           </div>
@@ -409,40 +430,46 @@ async function finish() {
           <div class="ob-field">
             <span class="ob-label">生年月日</span>
             <p class="ob-hint">年齢表示に使用します（半角数字）。</p>
-            <div class="ob-dob">
-              <input
-                v-model="dob.y"
-                type="number"
-                inputmode="numeric"
-                class="form-control tabular-nums"
-                placeholder="1995"
-                min="1900"
-                max="2100"
-                aria-label="生年"
-              />
-              <span class="ob-dob__unit">年</span>
-              <input
-                v-model="dob.m"
-                type="number"
-                inputmode="numeric"
-                class="form-control tabular-nums"
-                placeholder="1"
-                min="1"
-                max="12"
-                aria-label="生月"
-              />
-              <span class="ob-dob__unit">月</span>
-              <input
-                v-model="dob.d"
-                type="number"
-                inputmode="numeric"
-                class="form-control tabular-nums"
-                placeholder="1"
-                min="1"
-                max="31"
-                aria-label="生日"
-              />
-              <span class="ob-dob__unit">日</span>
+            <div class="ob-dob-grid">
+              <label class="ob-dob-cell">
+                <span class="ob-dob-cell__label">年</span>
+                <input
+                  v-model="dob.y"
+                  type="number"
+                  inputmode="numeric"
+                  class="ob-input ob-input--center tabular-nums"
+                  placeholder="1995"
+                  min="1900"
+                  max="2100"
+                  aria-label="生年"
+                />
+              </label>
+              <label class="ob-dob-cell">
+                <span class="ob-dob-cell__label">月</span>
+                <input
+                  v-model="dob.m"
+                  type="number"
+                  inputmode="numeric"
+                  class="ob-input ob-input--center tabular-nums"
+                  placeholder="1"
+                  min="1"
+                  max="12"
+                  aria-label="生月"
+                />
+              </label>
+              <label class="ob-dob-cell">
+                <span class="ob-dob-cell__label">日</span>
+                <input
+                  v-model="dob.d"
+                  type="number"
+                  inputmode="numeric"
+                  class="ob-input ob-input--center tabular-nums"
+                  placeholder="1"
+                  min="1"
+                  max="31"
+                  aria-label="生日"
+                />
+              </label>
             </div>
           </div>
 
@@ -453,7 +480,7 @@ async function finish() {
               id="ob-area"
               v-model.trim="form.main_area"
               type="text"
-              class="form-control"
+              class="ob-input"
               placeholder="例：渋谷 / 新宿など"
             />
           </div>
@@ -478,7 +505,7 @@ async function finish() {
               v-model="form.lciq_score"
               type="number"
               inputmode="numeric"
-              class="form-control tabular-nums"
+              class="ob-input tabular-nums"
               min="0"
               max="999"
               placeholder="例：120"
@@ -524,42 +551,55 @@ async function finish() {
           <h1 class="ob-done__title">準備が整いました</h1>
           <p class="ob-done__desc">
             プロフィール設定ありがとうございます。<br />
-            マイページから本人確認を進めると、鮮明な写真とトークが解放されます。
+            まずは気になるお相手を探してみましょう。本人確認を進めると鮮明な写真とトークも解放されます。
           </p>
         </section>
       </template>
 
       <!-- フロー末尾アクション -->
       <div class="ob-actions">
-        <button
-          v-if="step < TOTAL_STEPS"
-          type="button"
-          class="ob-btn-primary"
-          :disabled="!canNext"
-          @click="next"
-        >
-          {{ sending ? '保存中…' : '次へ進む' }}
-        </button>
+        <template v-if="step < TOTAL_STEPS">
+          <button
+            type="button"
+            class="ob-btn-primary"
+            :disabled="!canNext"
+            :aria-busy="sending"
+            @click="next"
+          >
+            {{ sending ? '保存中…' : '次へ進む' }}
+          </button>
 
-        <button
-          v-else
-          type="button"
-          class="ob-btn-primary"
-          :disabled="sending"
-          @click="finish"
-        >
-          {{ sending ? '保存中…' : 'マイページへ進む' }}
-        </button>
+          <button
+            v-if="step >= 2 && step <= 4"
+            type="button"
+            class="ob-btn-secondary"
+            :disabled="sending"
+            @click="next"
+          >
+            あとで入力する
+          </button>
+        </template>
 
-        <button
-          v-if="step >= 2 && step <= 4"
-          type="button"
-          class="ob-btn-secondary"
-          :disabled="sending"
-          @click="next"
-        >
-          あとで入力する
-        </button>
+        <template v-else>
+          <button
+            type="button"
+            class="ob-btn-primary"
+            :disabled="sending"
+            :aria-busy="sending"
+            @click="finish('/search')"
+          >
+            {{ sending ? '保存中…' : 'お相手を探しに行く' }}
+          </button>
+
+          <button
+            type="button"
+            class="ob-btn-secondary"
+            :disabled="sending"
+            @click="finish('/mypage')"
+          >
+            マイページを見る
+          </button>
+        </template>
       </div>
     </div>
 

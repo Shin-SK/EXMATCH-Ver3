@@ -8,23 +8,26 @@ export default defineConfig({
   plugins: [
     vue(),
     VitePWA({
-      devOptions: { enabled: false },        // ← ローカル開発でもSW有効化
-      registerType: 'autoUpdate',           // 新ビルドで自動更新
-      includeAssets: ['/favicon.svg', '/apple-touch-icon.png'],
+      devOptions: { enabled: false },
+      registerType: 'autoUpdate',
+      includeAssets: ['/favicon.svg', '/apple-touch-icon.png', '/192x192.png', '/512×512.png'],
       manifest: {
-        name: 'EXMATCH',
+        name: 'EXMATCH｜真剣婚活マッチング',
         short_name: 'EXMATCH',
+        description: '20代後半〜30代の真剣婚活向け。LCIQ相性診断と本人確認で安心できる出会いを。',
+        lang: 'ja',
         start_url: '/',
         scope: '/',
         display: 'standalone',
+        orientation: 'portrait',
         theme_color: '#FFFFFF',
         background_color: '#FFFFFF',
         icons: [
           { src: '/192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-          { src: '/512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
-        ]
-      }
-    })
+          { src: '/512×512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+        ],
+      },
+    }),
   ],
   resolve: {
     alias: {

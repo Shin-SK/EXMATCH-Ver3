@@ -24,8 +24,11 @@ import {
   IconSparkles,
   IconUser,
   IconUserEdit,
+  IconUserOff,
 } from '@tabler/icons-vue'
 import {
+  deactivateMe,
+  extractApiError,
   fetchLikesReceived,
   fetchMatches,
   fetchMe,
@@ -78,6 +81,12 @@ const unlockFeature = ref('photo')
 // ログアウト確認ボトムシート
 const logoutConfirmOpen = ref(false)
 const loggingOut = ref(false)
+
+// 退会（アカウント削除）二重確認ボトムシート
+const deactivateStep1Open = ref(false)
+const deactivateStep2Open = ref(false)
+const deactivating = ref(false)
+const deactivateErrorSheet = ref({ open: false, message: '' })
 
 function openUnlockSheet(feature = 'photo') {
   unlockFeature.value = feature
@@ -227,6 +236,32 @@ async function handleConfirmLogout() {
     logoutConfirmOpen.value = false
   }
   await router.replace('/home')
+}
+
+function proceedToDeactivateFinal() {
+  deactivateStep1Open.value = false
+  deactivateStep2Open.value = true
+}
+
+async function handleConfirmDeactivate() {
+  if (deactivating.value) return
+  deactivating.value = true
+  try {
+    await deactivateMe()
+    // サーバー側でトークン失効済みのため、先にローカル状態を初期化してからログアウト処理を完了させる
+    auth.setToken('')
+    await auth.logout().catch(() => {})
+    deactivateStep2Open.value = false
+    await router.replace('/home')
+  } catch (e) {
+    deactivateStep2Open.value = false
+    deactivateErrorSheet.value = {
+      open: true,
+      message: extractApiError(e, '退会処理に失敗しました。時間をおいて再度お試しください。'),
+    }
+  } finally {
+    deactivating.value = false
+  }
 }
 
 async function loadPage() {
@@ -662,6 +697,17 @@ onMounted(loadPage)
                 <span class="mypage-menu-label">ログアウト</span>
               </button>
             </li>
+
+            <li class="mypage-menu-li">
+              <button
+                type="button"
+                class="mypage-menu-row mypage-menu-row--withdraw"
+                @click="deactivateStep1Open = true"
+              >
+                <IconUserOff :size="18" :stroke-width="1.75" class="mypage-menu-icon--withdraw" aria-hidden="true" />
+                <span class="mypage-menu-label mypage-menu-label--withdraw">退会（アカウント削除）</span>
+              </button>
+            </li>
           </ul>
         </div>
       </section>
@@ -687,5 +733,61 @@ onMounted(loadPage)
       :close-on-confirm="false"
       @confirm="handleConfirmLogout"
     />
+
+    <!-- 退会 1段目：削除内容の誠実な案内 -->
+    <ConfirmSheet
+      v-model="deactivateStep1Open"
+      tone="warning"
+      title="退会（アカウント削除）のお手続き"
+      message="退会すると、プロフィール・写真・提出済みの各種証明書・トーク履歴などのアカウント情報が削除され、元に戻すことはできません。&#10;有料プランをご利用中の場合は、事前にご契約状況をご確認ください。"
+      confirm-label="次へ進む"
+      cancel-label="キャンセル"
+      @confirm="proceedToDeactivateFinal"
+    />
+
+    <!-- 退会 2段目：最終確認 -->
+    <ConfirmSheet
+      v-model="deactivateStep2Open"
+      tone="danger"
+      title="本当に退会しますか？"
+      message="この操作は取り消せません。よろしければ「退会を確定する」を押してください。"
+      confirm-label="退会を確定する"
+      cancel-label="キャンセル"
+      :loading="deactivating"
+      :close-on-confirm="false"
+      @confirm="handleConfirmDeactivate"
+    />
+
+    <!-- 退会エラー案内シート -->
+    <ConfirmSheet
+      v-model="deactivateErrorSheet.open"
+      mode="alert"
+      tone="danger"
+      title="退会処理を完了できませんでした"
+      :message="deactivateErrorSheet.message"
+      confirm-label="閉じる"
+    />
   </div>
 </template>
+
+<style scoped>
+.mypage-menu-row--withdraw {
+  color: var(--text-muted);
+}
+
+.mypage-menu-icon--withdraw {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.mypage-menu-label--withdraw {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.mypage-menu-row--withdraw:hover .mypage-menu-icon--withdraw,
+.mypage-menu-row--withdraw:hover .mypage-menu-label--withdraw {
+  color: var(--status-danger);
+}
+</style>
