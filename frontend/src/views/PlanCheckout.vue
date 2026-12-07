@@ -21,6 +21,9 @@ import { salesDisclosureUrl, termsUrl } from '@/legalLinks'
 
 const router = useRouter()
 
+// ネイティブアプリ（Capacitor）実行時はストア審査ルールに従い Web お得訴求を非表示にする
+const isNativeApp = Boolean(typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.())
+
 const offer = ref(null)
 const loadingOffer = ref(true)
 const offerError = ref('')
@@ -215,6 +218,19 @@ async function submitCheckout() {
           スタンダードプランでは、本人確認後にマッチしたお相手と継続してメッセージをやり取りできます。
         </p>
       </div>
+
+      <aside v-if="!isNativeApp" class="plan-web-perk" aria-label="Web限定価格のご案内">
+        <div class="plan-web-perk__head">
+          <span class="plan-web-perk__badge">
+            <IconSparkles :size="13" :stroke-width="2" aria-hidden="true" />
+            <span>Web限定価格</span>
+          </span>
+          <strong class="plan-web-perk__title">Webからのご契約がいちばんお得です</strong>
+        </div>
+        <p class="plan-web-perk__desc">
+          クレジットカード決済で手数料の上乗せなし。今後リリース予定のアプリ版でも同じアカウントのままご利用いただけます。
+        </p>
+      </aside>
 
       <StateFeedback
         v-if="offerError"
