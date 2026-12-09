@@ -221,20 +221,36 @@ onUnmounted(() => {
     <div id="home" class="lp-shell">
       <!-- Sticky Topbar -->
       <header class="lp-header">
-        <a href="#home" class="lp-logo" aria-label="EXMATCH ホーム">
-          <img src="/img/logo.svg" alt="EXMATCH" />
-        </a>
-        <div class="lp-header__actions">
-          <router-link :to="loginHref" class="lp-login-pill">ログイン</router-link>
-          <button
-            type="button"
-            class="lp-menu-btn"
-            aria-label="メニューを開く"
-            :aria-expanded="navOpen"
-            @click="navOpen = true"
-          >
-            <IconMenu2 :size="22" :stroke-width="1.75" aria-hidden="true" />
-          </button>
+        <div class="lp-header__inner">
+          <a href="#home" class="lp-logo" aria-label="EXMATCH ホーム">
+            <img src="/img/logo.svg" alt="EXMATCH" />
+          </a>
+
+          <nav class="lp-header__nav" aria-label="メインメニュー">
+            <a
+              v-for="link in NAV_LINKS"
+              :key="link.href"
+              :href="link.href"
+              class="lp-header__nav-link"
+              @click.prevent="jumpToSection(link.href)"
+            >
+              {{ link.label }}
+            </a>
+          </nav>
+
+          <div class="lp-header__actions">
+            <router-link :to="loginHref" class="lp-login-pill">ログイン</router-link>
+            <router-link to="/signup" class="lp-signup-pill">無料登録</router-link>
+            <button
+              type="button"
+              class="lp-menu-btn"
+              aria-label="メニューを開く"
+              :aria-expanded="navOpen"
+              @click="navOpen = true"
+            >
+              <IconMenu2 :size="22" :stroke-width="1.75" aria-hidden="true" />
+            </button>
+          </div>
         </div>
       </header>
 
@@ -260,308 +276,342 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="lp-hero__panel">
-            <div class="lp-cta-stack">
-              <router-link to="/signup" class="lp-btn-primary">
-                <span>無料で登録をはじめる</span>
-                <IconChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
-              </router-link>
-              <router-link :to="loginHref" class="lp-btn-secondary">
-                すでにアカウントをお持ちの方（ログイン）
-              </router-link>
-            </div>
+          <div class="lp-hero__card-wrap">
+            <div class="lp-hero__panel">
+              <div class="lp-hero__pc-head">
+                <span class="lp-hero__pc-eyebrow">EXMarry® 運営の真剣婚活</span>
+                <p class="lp-hero__pc-title" aria-hidden="true">本気で出会う</p>
+                <p class="lp-hero__pc-sub" aria-hidden="true">
+                  ちゃんとした人と出会う。<br />
+                  そのためにちゃんと成長する。<br />
+                  LCIQ®と本人確認で、誠実な出会いをお届けします。
+                </p>
+              </div>
 
-            <div class="lp-hero__trust">
-              <div class="lp-trust-chip">
-                <IconSparkles :size="18" :stroke-width="1.75" aria-hidden="true" />
-                <span>LCIQ相性診断</span>
+              <div class="lp-cta-stack">
+                <router-link to="/signup" class="lp-btn-primary">
+                  <span>無料で登録をはじめる</span>
+                  <IconChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
+                </router-link>
+                <router-link :to="loginHref" class="lp-btn-secondary">
+                  すでにアカウントをお持ちの方（ログイン）
+                </router-link>
               </div>
-              <div class="lp-trust-chip">
-                <IconShieldCheck :size="18" :stroke-width="1.75" aria-hidden="true" />
-                <span>公的書類確認</span>
-              </div>
-              <div class="lp-trust-chip">
-                <IconHeart :size="18" :stroke-width="1.75" aria-hidden="true" />
-                <span>成婚料 0円</span>
+
+              <div class="lp-hero__trust">
+                <div class="lp-trust-chip">
+                  <IconSparkles :size="16" :stroke-width="1.75" aria-hidden="true" />
+                  <span>LCIQ相性診断</span>
+                </div>
+                <div class="lp-trust-chip">
+                  <IconShieldCheck :size="16" :stroke-width="1.75" aria-hidden="true" />
+                  <span>公的書類確認</span>
+                </div>
+                <div class="lp-trust-chip">
+                  <IconHeart :size="16" :stroke-width="1.75" aria-hidden="true" />
+                  <span>成婚料 0円</span>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
         <!-- Features -->
-        <section id="features" class="lp-section" aria-labelledby="lp-features-title">
-          <div class="lp-section-head">
-            <span class="lp-eyebrow lp-eyebrow--lciq">EXMATCHの特徴</span>
-            <h2 id="lp-features-title" class="lp-section-title">
-              本気だけど、手軽に始められる婚活
-            </h2>
-            <p class="lp-section-lead">
-              総合婚活サービス EXMarry® の知見をもとに、ライト登録から段階的に安心してステップアップできる設計です。
-            </p>
-          </div>
+        <section id="features" class="lp-section lp-section--surface" aria-labelledby="lp-features-title">
+          <div class="lp-section__inner">
+            <div class="lp-section-head">
+              <span class="lp-eyebrow lp-eyebrow--lciq">EXMATCHの特徴</span>
+              <h2 id="lp-features-title" class="lp-section-title">
+                本気だけど、手軽に始められる婚活
+              </h2>
+              <p class="lp-section-lead">
+                総合婚活サービス EXMarry® の知見をもとに、ライト登録から段階的に安心してステップアップできる設計です。
+              </p>
+            </div>
 
-          <div class="lp-feature-list">
-            <article v-for="(item, idx) in FEATURES" :key="idx" class="lp-card lp-feature-card">
-              <div class="lp-feature-card__img">
-                <img :src="item.img" alt="" loading="lazy" />
-              </div>
-              <div class="lp-feature-card__body">
-                <span class="lp-eyebrow">{{ item.eyebrow }}</span>
-                <h3 class="lp-feature-card__title">{{ item.title }}</h3>
-                <p class="lp-feature-card__text">{{ item.text }}</p>
-              </div>
-            </article>
+            <div class="lp-feature-list">
+              <article v-for="(item, idx) in FEATURES" :key="idx" class="lp-card lp-feature-card">
+                <div class="lp-feature-card__img">
+                  <img :src="item.img" alt="" loading="lazy" />
+                </div>
+                <div class="lp-feature-card__body">
+                  <span class="lp-eyebrow">{{ item.eyebrow }}</span>
+                  <h3 class="lp-feature-card__title">{{ item.title }}</h3>
+                  <p class="lp-feature-card__text">{{ item.text }}</p>
+                </div>
+              </article>
+            </div>
           </div>
         </section>
 
         <!-- Member Preview -->
         <section id="preview" class="lp-section" aria-labelledby="lp-preview-title">
-          <div class="lp-section-head">
-            <span class="lp-eyebrow">お相手イメージ</span>
-            <h2 id="lp-preview-title" class="lp-section-title">
-              真剣に結婚を考える会員が活動中
-            </h2>
-            <p class="lp-section-lead">
-              プライバシーを守るため、未登録ページでは写真をぼかして表示しています。無料登録するとすぐにお相手のプロフィールをご覧いただけます。
-            </p>
-          </div>
+          <div class="lp-section__inner">
+            <div class="lp-section-head">
+              <span class="lp-eyebrow">お相手イメージ</span>
+              <h2 id="lp-preview-title" class="lp-section-title">
+                真剣に結婚を考える会員が活動中
+              </h2>
+              <p class="lp-section-lead">
+                プライバシーを守るため、未登録ページでは写真をぼかして表示しています。無料登録するとすぐにお相手のプロフィールをご覧いただけます。
+              </p>
+            </div>
 
-          <div class="lp-seg" role="tablist" aria-label="サンプル会員の性別切替">
-            <button
-              type="button"
-              role="tab"
-              class="lp-seg__btn"
-              :class="{ 'is-active': currentLoop === 'female' }"
-              :aria-selected="currentLoop === 'female'"
-              @click="setLoop('female')"
-            >
-              女性イメージ
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="lp-seg__btn"
-              :class="{ 'is-active': currentLoop === 'male' }"
-              :aria-selected="currentLoop === 'male'"
-              @click="setLoop('male')"
-            >
-              男性イメージ
-            </button>
-          </div>
+            <div class="lp-seg" role="tablist" aria-label="サンプル会員の性別切替">
+              <button
+                type="button"
+                role="tab"
+                class="lp-seg__btn"
+                :class="{ 'is-active': currentLoop === 'female' }"
+                :aria-selected="currentLoop === 'female'"
+                @click="setLoop('female')"
+              >
+                女性イメージ
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="lp-seg__btn"
+                :class="{ 'is-active': currentLoop === 'male' }"
+                :aria-selected="currentLoop === 'male'"
+                @click="setLoop('male')"
+              >
+                男性イメージ
+              </button>
+            </div>
 
-          <div class="lp-marquee" aria-label="所属会員イメージの自動スライド">
-            <div :key="currentLoop" class="lp-marquee__track">
-              <div class="lp-marquee__group">
-                <router-link
-                  v-for="u in visibleProfiles"
-                  :key="u.id"
-                  to="/signup"
-                  class="lp-sample-card photo-blurred-wrap"
-                  aria-label="無料登録してお相手を見る"
-                >
-                  <img :src="u.img" alt="" loading="lazy" class="photo-blurred-img" />
-                  <span class="lp-sample-card__pill">
-                    <IconLock :size="12" :stroke-width="2" aria-hidden="true" />
-                    <span>無料登録で見る</span>
-                  </span>
-                </router-link>
-              </div>
-              <div class="lp-marquee__group" aria-hidden="true">
-                <router-link
-                  v-for="u in visibleProfiles"
-                  :key="`${u.id}-dup`"
-                  to="/signup"
-                  tabindex="-1"
-                  class="lp-sample-card photo-blurred-wrap"
-                >
-                  <img :src="u.img" alt="" loading="lazy" class="photo-blurred-img" />
-                  <span class="lp-sample-card__pill">
-                    <IconLock :size="12" :stroke-width="2" aria-hidden="true" />
-                    <span>無料登録で見る</span>
-                  </span>
-                </router-link>
+            <div class="lp-marquee" aria-label="所属会員イメージの自動スライド">
+              <div :key="currentLoop" class="lp-marquee__track">
+                <div class="lp-marquee__group">
+                  <router-link
+                    v-for="u in visibleProfiles"
+                    :key="u.id"
+                    to="/signup"
+                    class="lp-sample-card photo-blurred-wrap"
+                    aria-label="無料登録してお相手を見る"
+                  >
+                    <img :src="u.img" alt="" loading="lazy" class="photo-blurred-img" />
+                    <span class="lp-sample-card__pill">
+                      <IconLock :size="12" :stroke-width="2" aria-hidden="true" />
+                      <span>無料登録で見る</span>
+                    </span>
+                  </router-link>
+                </div>
+                <div class="lp-marquee__group" aria-hidden="true">
+                  <router-link
+                    v-for="u in visibleProfiles"
+                    :key="`${u.id}-dup`"
+                    to="/signup"
+                    tabindex="-1"
+                    class="lp-sample-card photo-blurred-wrap"
+                  >
+                    <img :src="u.img" alt="" loading="lazy" class="photo-blurred-img" />
+                    <span class="lp-sample-card__pill">
+                      <IconLock :size="12" :stroke-width="2" aria-hidden="true" />
+                      <span>無料登録で見る</span>
+                    </span>
+                  </router-link>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
         <!-- Voices -->
-        <section id="voices" class="lp-section" aria-labelledby="lp-voices-title">
-          <div class="lp-section-head">
-            <span class="lp-eyebrow">お客様の声</span>
-            <h2 id="lp-voices-title" class="lp-section-title">真剣に向き合えたという声</h2>
-          </div>
+        <section id="voices" class="lp-section lp-section--surface" aria-labelledby="lp-voices-title">
+          <div class="lp-section__inner">
+            <div class="lp-section-head">
+              <span class="lp-eyebrow">お客様の声</span>
+              <h2 id="lp-voices-title" class="lp-section-title">真剣に向き合えたという声</h2>
+            </div>
 
-          <div class="lp-voice-list">
-            <article v-for="(voice, idx) in VOICES" :key="idx" class="lp-card lp-voice-card">
-              <div class="lp-voice-card__head">
-                <img :src="voice.img" alt="" loading="lazy" class="lp-voice-card__avatar" />
-                <h3 class="lp-voice-card__title">{{ voice.title }}</h3>
-              </div>
-              <p class="lp-voice-card__body">{{ voice.body }}</p>
-            </article>
+            <div class="lp-voice-list">
+              <article v-for="(voice, idx) in VOICES" :key="idx" class="lp-card lp-voice-card">
+                <div class="lp-voice-card__head">
+                  <img :src="voice.img" alt="" loading="lazy" class="lp-voice-card__avatar" />
+                  <h3 class="lp-voice-card__title">{{ voice.title }}</h3>
+                </div>
+                <p class="lp-voice-card__body">{{ voice.body }}</p>
+              </article>
+            </div>
           </div>
         </section>
 
         <!-- Pricing -->
         <section id="price" class="lp-section" aria-labelledby="lp-price-title">
-          <div class="lp-section-head">
-            <span class="lp-eyebrow">ご利用料金</span>
-            <h2 id="lp-price-title" class="lp-section-title">シンプルで明朗な料金プラン</h2>
-            <p class="lp-section-lead">
-              男女共通料金・自動更新なし（期間終了後は自動でフリープランへ移行）・成婚料0円。まずは無料プランからお試しいただけます。
-            </p>
-            <p class="lp-footnote">
-              ※一般的な結婚相談所の成婚までの費用中央値は約30万円前後（当社調べ：初期費用・月会費・成婚料の合算）。
-            </p>
-          </div>
+          <div class="lp-section__inner">
+            <div class="lp-section-head">
+              <span class="lp-eyebrow">ご利用料金</span>
+              <h2 id="lp-price-title" class="lp-section-title">シンプルで明朗な料金プラン</h2>
+              <p class="lp-section-lead">
+                男女共通料金・自動更新なし（期間終了後は自動でフリープランへ移行）・成婚料0円。まずは無料プランからお試しいただけます。
+              </p>
+              <p class="lp-footnote">
+                ※一般的な結婚相談所の成婚までの費用中央値は約30万円前後（当社調べ：初期費用・月会費・成婚料の合算）。
+              </p>
+            </div>
 
-          <!-- Free Plan -->
-          <div class="lp-card lp-plan-card">
-            <div class="lp-plan-card__head">
-              <h3 class="lp-plan-card__name">フリープラン</h3>
-              <div class="lp-plan-card__price tabular-nums">
-                <span class="lp-plan-card__yen">0</span>
-                <span class="lp-plan-card__unit">円 / 月</span>
+            <div class="lp-plan-grid">
+              <!-- Free Plan -->
+              <div class="lp-card lp-plan-card">
+                <div class="lp-plan-card__head">
+                  <h3 class="lp-plan-card__name">フリープラン</h3>
+                  <div class="lp-plan-card__price tabular-nums">
+                    <span class="lp-plan-card__yen">0</span>
+                    <span class="lp-plan-card__unit">円 / 月</span>
+                  </div>
+                </div>
+                <ul class="lp-check-list">
+                  <li v-for="line in FREE_FEATURES" :key="line">
+                    <IconCheck :size="16" :stroke-width="2.2" class="lp-check-icon" aria-hidden="true" />
+                    <span>{{ line }}</span>
+                  </li>
+                </ul>
+              </div>
+
+              <!-- Standard 1M -->
+              <div class="lp-card lp-plan-card lp-plan-card--highlight">
+                <div class="lp-plan-card__head">
+                  <h3 class="lp-plan-card__name">スタンダード（1ヶ月）</h3>
+                  <div class="lp-plan-card__price tabular-nums">
+                    <span class="lp-plan-card__yen">4,500</span>
+                    <span class="lp-plan-card__unit">円 / 月</span>
+                  </div>
+                </div>
+                <p class="lp-section-lead">
+                  本人確認の承認後、マッチしたお相手と無制限でメッセージを続けられます。
+                </p>
               </div>
             </div>
-            <ul class="lp-check-list">
-              <li v-for="line in FREE_FEATURES" :key="line">
-                <IconCheck :size="16" :stroke-width="2.2" class="lp-check-icon" aria-hidden="true" />
-                <span>{{ line }}</span>
-              </li>
-            </ul>
-          </div>
 
-          <!-- Standard 1M + Packs -->
-          <div class="lp-card lp-plan-card lp-plan-card--highlight">
-            <div class="lp-plan-card__head">
-              <h3 class="lp-plan-card__name">スタンダード（1ヶ月）</h3>
-              <div class="lp-plan-card__price tabular-nums">
-                <span class="lp-plan-card__yen">4,500</span>
-                <span class="lp-plan-card__unit">円 / 月</span>
+            <div class="lp-pack-grid">
+              <div v-for="pack in PACKS" :key="pack.key" class="lp-card lp-pack-row">
+                <div class="lp-pack-row__meta">
+                  <span class="lp-pack-row__name">{{ pack.label }}</span>
+                  <span class="lp-pack-row__total tabular-nums">一括 {{ pack.total }}円</span>
+                  <span v-if="offer?.bonus_months?.[pack.key]" class="lp-campaign-pill tabular-nums">
+                    オープニング特典 +{{ offer.bonus_months[pack.key] }}ヶ月無料
+                  </span>
+                </div>
+                <div class="lp-pack-row__price tabular-nums">
+                  <div class="lp-pack-row__monthly">{{ pack.monthly }}円</div>
+                  <span class="lp-plan-card__unit">月額換算</span>
+                </div>
               </div>
             </div>
-            <p class="lp-section-lead">
-              本人確認の承認後、マッチしたお相手と無制限でメッセージを続けられます。
-            </p>
-          </div>
 
-          <div class="lp-pack-grid">
-            <div v-for="pack in PACKS" :key="pack.key" class="lp-card lp-pack-row">
-              <div class="lp-pack-row__meta">
-                <span class="lp-pack-row__name">{{ pack.label }}</span>
-                <span class="lp-pack-row__total tabular-nums">一括 {{ pack.total }}円</span>
-                <span v-if="offer?.bonus_months?.[pack.key]" class="lp-campaign-pill tabular-nums">
-                  オープニング特典 +{{ offer.bonus_months[pack.key] }}ヶ月無料
-                </span>
-              </div>
-              <div class="lp-pack-row__price tabular-nums">
-                <div class="lp-pack-row__monthly">{{ pack.monthly }}円</div>
-                <span class="lp-plan-card__unit">月額換算</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Plus Profile Option -->
-          <div class="lp-card lp-plan-card">
-            <div class="lp-plan-card__head">
-              <h3 class="lp-plan-card__name">プラスプロフィール（オプション）</h3>
-              <div v-if="offer" class="lp-option-price-row tabular-nums">
-                <span v-if="offer.option_discount" class="lp-campaign-pill">50% OFF</span>
-                <span v-if="offer.option_discount" class="lp-strike">1,500円</span>
-                <div class="lp-plan-card__price">
-                  <span class="lp-plan-card__yen">{{ offer.option_discount ? '750' : '1,500' }}</span>
+            <!-- Plus Profile Option -->
+            <div class="lp-card lp-plan-card lp-plan-card--option">
+              <div class="lp-plan-card__head">
+                <h3 class="lp-plan-card__name">プラスプロフィール（オプション）</h3>
+                <div v-if="offer" class="lp-option-price-row tabular-nums">
+                  <span v-if="offer.option_discount" class="lp-campaign-pill">50% OFF</span>
+                  <span v-if="offer.option_discount" class="lp-strike">1,500円</span>
+                  <div class="lp-plan-card__price">
+                    <span class="lp-plan-card__yen">{{ offer.option_discount ? '750' : '1,500' }}</span>
+                    <span class="lp-plan-card__unit">円 / 月</span>
+                  </div>
+                </div>
+                <div v-else class="lp-plan-card__price tabular-nums">
+                  <span class="lp-plan-card__yen">1,500</span>
                   <span class="lp-plan-card__unit">円 / 月</span>
                 </div>
               </div>
-              <div v-else class="lp-plan-card__price tabular-nums">
-                <span class="lp-plan-card__yen">1,500</span>
-                <span class="lp-plan-card__unit">円 / 月</span>
-              </div>
+              <ul class="lp-check-list">
+                <li>
+                  <IconCheck :size="16" :stroke-width="2.2" class="lp-check-icon" aria-hidden="true" />
+                  <span>本人確認済み・マッチ成立・公開同意済みの相手のプラスプロフィールを閲覧できます</span>
+                </li>
+              </ul>
             </div>
-            <ul class="lp-check-list">
-              <li>
-                <IconCheck :size="16" :stroke-width="2.2" class="lp-check-icon" aria-hidden="true" />
-                <span>本人確認済み・マッチ成立・公開同意済みの相手のプラスプロフィールを閲覧できます</span>
-              </li>
-            </ul>
           </div>
         </section>
 
         <!-- Security -->
-        <section id="security" class="lp-section" aria-labelledby="lp-sec-title">
-          <div class="lp-section-head">
-            <span class="lp-eyebrow">安心・安全</span>
-            <h2 id="lp-sec-title" class="lp-section-title">安心して活動できる仕組み</h2>
-            <p class="lp-section-lead">本人確認、通報、ブロックの基本対策を標準で備えています。</p>
-          </div>
+        <section id="security" class="lp-section lp-section--surface" aria-labelledby="lp-sec-title">
+          <div class="lp-section__inner">
+            <div class="lp-section-head">
+              <span class="lp-eyebrow">安心・安全</span>
+              <h2 id="lp-sec-title" class="lp-section-title">安心して活動できる仕組み</h2>
+              <p class="lp-section-lead">本人確認、通報、ブロックの基本対策を標準で備えています。</p>
+            </div>
 
-          <div class="lp-sec-grid">
-            <div v-for="sec in SECURITY_ITEMS" :key="sec.title" class="lp-card lp-sec-card">
-              <span class="lp-sec-card__icon" aria-hidden="true">
-                <component :is="sec.icon" :size="20" :stroke-width="1.75" />
-              </span>
-              <h3 class="lp-sec-card__title">{{ sec.title }}</h3>
-              <p class="lp-sec-card__desc">{{ sec.desc }}</p>
+            <div class="lp-sec-grid">
+              <div v-for="sec in SECURITY_ITEMS" :key="sec.title" class="lp-card lp-sec-card">
+                <span class="lp-sec-card__icon" aria-hidden="true">
+                  <component :is="sec.icon" :size="20" :stroke-width="1.75" />
+                </span>
+                <h3 class="lp-sec-card__title">{{ sec.title }}</h3>
+                <p class="lp-sec-card__desc">{{ sec.desc }}</p>
+              </div>
             </div>
           </div>
         </section>
 
         <!-- FAQ -->
         <section id="faq" class="lp-section" aria-labelledby="lp-faq-title">
-          <div class="lp-section-head">
-            <span class="lp-eyebrow">FAQ</span>
-            <h2 id="lp-faq-title" class="lp-section-title">よくある質問</h2>
-          </div>
+          <div class="lp-section__inner">
+            <div class="lp-section-head">
+              <span class="lp-eyebrow">FAQ</span>
+              <h2 id="lp-faq-title" class="lp-section-title">よくある質問</h2>
+            </div>
 
-          <div class="lp-faq-list">
-            <div v-for="(item, idx) in FAQS" :key="item.q" class="lp-faq-item">
-              <button
-                type="button"
-                class="lp-faq-trigger"
-                :aria-expanded="openFaq === idx"
-                @click="toggleFaq(idx)"
-              >
-                <span>{{ item.q }}</span>
-                <IconChevronDown
-                  :size="18"
-                  :stroke-width="1.75"
-                  class="lp-faq-chevron"
-                  :class="{ 'is-open': openFaq === idx }"
-                  aria-hidden="true"
-                />
-              </button>
-              <div v-show="openFaq === idx" class="lp-faq-answer">
-                <p>{{ item.a }}</p>
+            <div class="lp-faq-list">
+              <div v-for="(item, idx) in FAQS" :key="item.q" class="lp-faq-item">
+                <button
+                  type="button"
+                  class="lp-faq-trigger"
+                  :aria-expanded="openFaq === idx"
+                  @click="toggleFaq(idx)"
+                >
+                  <span>{{ item.q }}</span>
+                  <IconChevronDown
+                    :size="18"
+                    :stroke-width="1.75"
+                    class="lp-faq-chevron"
+                    :class="{ 'is-open': openFaq === idx }"
+                    aria-hidden="true"
+                  />
+                </button>
+                <div v-show="openFaq === idx" class="lp-faq-answer">
+                  <p>{{ item.a }}</p>
+                </div>
               </div>
             </div>
           </div>
         </section>
 
         <!-- Bottom CTA + EXMarry info -->
-        <section class="lp-section">
-          <div class="lp-cta-stack">
-            <router-link to="/signup" class="lp-btn-primary">
-              <span>無料で登録をはじめる</span>
-              <IconChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
-            </router-link>
-          </div>
+        <section class="lp-section lp-section--surface lp-section--closing">
+          <div class="lp-section__inner">
+            <div class="lp-closing-banner">
+              <h2 class="lp-closing-banner__title">まずは無料登録で、お相手を見てみませんか？</h2>
+              <p class="lp-closing-banner__desc">約30秒の無料登録ですぐにお相手のプロフィールをご覧いただけます。</p>
+              <div class="lp-cta-stack lp-closing-banner__cta">
+                <router-link to="/signup" class="lp-btn-primary lp-btn-primary--inverse">
+                  <span>無料で登録をはじめる</span>
+                  <IconChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
+                </router-link>
+              </div>
+            </div>
 
-          <div class="lp-card lp-partner-card">
-            <h2 class="lp-partner-card__title">結婚相談所 EXMarry のご案内</h2>
-            <p class="lp-partner-card__desc">
-              専任の伴走サポートを受けながら結婚を目指したい方は、運営元の結婚相談所 EXMarry もご検討ください。
-            </p>
-            <a
-              href="https://exmarry.jp/"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="lp-btn-secondary"
-            >
-              <span>EXMarry 公式サイトを見る</span>
-              <IconExternalLink :size="16" :stroke-width="1.75" aria-hidden="true" />
-            </a>
+            <div class="lp-card lp-partner-card">
+              <div class="lp-partner-card__body">
+                <h2 class="lp-partner-card__title">結婚相談所 EXMarry のご案内</h2>
+                <p class="lp-partner-card__desc">
+                  専任の伴走サポートを受けながら結婚を目指したい方は、運営元の結婚相談所 EXMarry もご検討ください。
+                </p>
+              </div>
+              <a
+                href="https://exmarry.jp/"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="lp-btn-secondary lp-partner-card__btn"
+              >
+                <span>EXMarry 公式サイトを見る</span>
+                <IconExternalLink :size="16" :stroke-width="1.75" aria-hidden="true" />
+              </a>
+            </div>
           </div>
         </section>
       </main>
