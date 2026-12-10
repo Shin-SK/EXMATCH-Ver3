@@ -15,10 +15,17 @@ on:
 jobs:
   build-and-upload:
     name: Build iOS IPA & Upload to TestFlight
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
 
     steps:
+      - name: Select latest Xcode 26+
+        run: |
+          XCODE_APP=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app /Applications/Xcode.app 2>/dev/null | head -n 1)
+          echo "Using Xcode: $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          xcodebuild -version
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
