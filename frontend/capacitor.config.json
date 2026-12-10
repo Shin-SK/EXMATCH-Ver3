@@ -2,7 +2,9 @@
   "appId": "jp.kuu.exmatch.preview",
   "appName": "EXMATCH",
   "webDir": "dist",
+  "backgroundColor": "#FFFFFF",
   "ios": {
+    "backgroundColor": "#FFFFFF",
     "contentInset": "automatic",
     "allowsLinkPreview": false,
     "scrollEnabled": true

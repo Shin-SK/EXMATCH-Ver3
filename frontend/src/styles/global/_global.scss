@@ -3,10 +3,16 @@
  * Zero hardcoded colors — semantic tokens only.
  * ============================================================ */
 
+html {
+  background-color: var(--bg-canvas, #ffffff);
+  overscroll-behavior-y: none;
+}
+
 body {
   font-family: var(--font-sans);
   color: var(--text-primary);
   background-color: var(--bg-backdrop);
+  overscroll-behavior-y: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-tap-highlight-color: transparent;
