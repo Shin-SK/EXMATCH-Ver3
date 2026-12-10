@@ -7,8 +7,15 @@ import { useAuth } from '@/stores/useAuth'
 import { useUnread } from '@/stores/useUnread'
 import { useUser } from '@/stores/useUser'
 
+import { Capacitor } from '@capacitor/core'
+import { StatusBar, Style } from '@capacitor/status-bar'
 import { registerSW } from 'virtual:pwa-register'
-registerSW({ immediate: true })
+
+if (!Capacitor.isNativePlatform()) {
+  registerSW({ immediate: true })
+} else {
+  StatusBar.setStyle({ style: Style.Dark }).catch(() => {})
+}
 
 // デプロイ直後の旧チャンク参照エラーから1回だけ安全に自動復帰する（無限リロード防止）
 const PRELOAD_RELOAD_KEY = 'exmatch:preload-reloaded-at'

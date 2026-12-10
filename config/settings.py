@@ -170,7 +170,8 @@ REST_AUTH = {
 AUTH_USER_MODEL = 'accounts.User'
 
 _extra_cors = [o.strip().rstrip("/") for o in os.getenv("EXTRA_CORS_ORIGINS", "").split(",") if o.strip()]
-CORS_ALLOWED_ORIGINS = [FRONTEND_BASE_URL, *_extra_cors]
+_capacitor_origins = ["capacitor://localhost", "https://localhost", "http://localhost"]
+CORS_ALLOWED_ORIGINS = [FRONTEND_BASE_URL, *_capacitor_origins, *_extra_cors]
 if DEBUG:
     for _dev_origin in ("http://localhost:5173", "http://127.0.0.1:5173"):
         if _dev_origin not in CORS_ALLOWED_ORIGINS:
