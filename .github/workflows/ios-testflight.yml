@@ -19,12 +19,8 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - name: Select latest Xcode 26+
-        run: |
-          XCODE_APP=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode_27*.app /Applications/Xcode.app 2>/dev/null | head -n 1)
-          echo "Using Xcode: $XCODE_APP"
-          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
-          xcodebuild -version
+      - name: Show Xcode version
+        run: xcodebuild -version
 
       - name: Checkout repository
         uses: actions/checkout@v4
