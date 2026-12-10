@@ -110,8 +110,10 @@ const unreadText = computed(() => (unread.count > 99 ? '99+' : String(unread.cou
 <style scoped>
 .footer-nav {
   width: 100%;
-  height: var(--bottom-nav-h);
-  padding-inline: var(--space-2);
+  max-width: 640px;
+  margin-inline: auto;
+  min-height: var(--bottom-nav-h);
+  padding: var(--space-1) var(--space-2);
   display: flex;
   align-items: center;
 }
@@ -134,8 +136,8 @@ const unreadText = computed(() => (unread.count > 99 ? '99+' : String(unread.cou
 .nav-item {
   width: 100%;
   min-width: var(--tap-min);
-  min-height: 48px;
-  padding: var(--space-1) var(--space-2);
+  min-height: var(--tap-min);
+  padding: 6px var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -182,11 +184,11 @@ const unreadText = computed(() => (unread.count > 99 ? '99+' : String(unread.cou
 
 .unread-pill {
   position: absolute;
-  top: -6px;
-  right: -12px;
+  top: -5px;
+  right: -8px;
   min-width: 18px;
   height: 18px;
-  padding: 0 var(--space-1);
+  padding: 0 5px;
   border-radius: var(--radius-pill);
   background: var(--status-danger);
   color: var(--text-inverse);
@@ -194,6 +196,7 @@ const unreadText = computed(() => (unread.count > 99 ? '99+' : String(unread.cou
   font-weight: 600;
   line-height: 18px;
   text-align: center;
+  white-space: nowrap;
   box-shadow: 0 0 0 2px var(--bg-surface);
 }
 </style>

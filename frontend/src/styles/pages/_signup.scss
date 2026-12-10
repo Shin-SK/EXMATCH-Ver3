@@ -3,14 +3,28 @@
  * Zero hardcoded colors — semantic tokens only.
  */
 
+.signup-card {
+  padding: 24px 20px;
+  gap: var(--space-3);
+
+  @media (min-width: 768px) {
+    padding: 32px 28px;
+  }
+
+  .auth-form {
+    gap: var(--space-4);
+  }
+}
+
 .signup-head {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--space-2);
 }
 
 .signup-badge {
-  align-self: flex-start;
+  align-self: center;
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -46,8 +60,8 @@
 }
 
 .signup-segment__btn {
-  min-height: var(--tap-min);
-  padding: var(--space-2) var(--space-3);
+  min-height: 38px;
+  padding: 6px var(--space-3);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
   background: var(--bg-surface);
@@ -97,13 +111,15 @@
   line-height: 1.55;
   color: var(--text-secondary);
 
-  a {
+  a,
+  .signup-consent__term {
     color: var(--brand-primary);
+    font-weight: 600;
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
 
-    &:hover {
-      color: var(--brand-primary-hover);
-    }
+  a:hover {
+    color: var(--brand-primary-hover);
   }
 }

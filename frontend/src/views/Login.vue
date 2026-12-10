@@ -81,7 +81,9 @@ async function submit() {
       <main class="main-scroll auth-scroll">
         <div class="auth-page">
           <header class="auth-brand">
-            <router-link :to="{ name: 'home' }" class="auth-brand__logo">EXMATCH</router-link>
+            <router-link :to="{ name: 'home' }" class="auth-brand__logo" aria-label="EXMATCH ホーム">
+              <img src="/img/logo.svg" alt="EXMATCH" class="auth-brand__logo-img" />
+            </router-link>
             <p class="auth-brand__sub">誠実な出会いのための婚活マッチング</p>
           </header>
 
@@ -114,7 +116,7 @@ async function submit() {
                   :class="{ 'is-invalid': Boolean(identifierError) }"
                   :aria-invalid="Boolean(identifierError)"
                   autocomplete="username"
-                  placeholder="example@email.com"
+                  placeholder="user@example.com"
                   autofocus
                   @blur="touched.identifier = true"
                   @keydown.enter.prevent="submit"

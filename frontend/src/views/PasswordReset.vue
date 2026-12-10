@@ -82,7 +82,9 @@ async function submit() {
       <main class="main-scroll auth-scroll">
         <div class="auth-page">
           <header class="auth-brand">
-            <router-link :to="{ name: 'home' }" class="auth-brand__logo">EXMATCH</router-link>
+            <router-link :to="{ name: 'home' }" class="auth-brand__logo" aria-label="EXMATCH ホーム">
+              <img src="/img/logo.svg" alt="EXMATCH" class="auth-brand__logo-img" />
+            </router-link>
           </header>
 
           <section class="auth-card" aria-labelledby="reset-heading">

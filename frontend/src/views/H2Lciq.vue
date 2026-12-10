@@ -3,7 +3,7 @@
 import { onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  IconArrowLeft,
+  IconChevronLeft,
   IconChevronRight,
   IconExternalLink,
   IconSparkles,
@@ -38,7 +38,7 @@ onMounted(() => {
   <section class="lciq-guide">
     <header class="lciq-topbar">
       <button type="button" class="lciq-icon-btn" aria-label="戻る" @click="goBack">
-        <IconArrowLeft :size="22" :stroke-width="1.75" aria-hidden="true" />
+        <IconChevronLeft :size="22" :stroke-width="2" aria-hidden="true" />
       </button>
       <h1 class="lciq-topbar__title">LCIQ診断ガイド</h1>
       <span class="lciq-topbar__spacer" aria-hidden="true" />

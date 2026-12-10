@@ -524,6 +524,13 @@ onUnmounted(() => {
                 </li>
               </ul>
             </div>
+
+            <div class="lp-price-cta">
+              <router-link to="/signup" class="lp-btn-primary">
+                <span>無料で登録をはじめる</span>
+                <IconChevronRight :size="18" :stroke-width="2" aria-hidden="true" />
+              </router-link>
+            </div>
           </div>
         </section>
 
@@ -620,10 +627,17 @@ onUnmounted(() => {
       <footer class="lp-footer">
         <ul class="lp-footer__links">
           <li><a href="https://j-mz.jp/" target="_blank" rel="noopener noreferrer">会社概要</a></li>
-          <li v-if="termsUrl"><a :href="termsUrl" target="_blank" rel="noopener noreferrer">利用規約</a></li>
-          <li v-if="privacyUrl"><a :href="privacyUrl" target="_blank" rel="noopener noreferrer">プライバシーポリシー</a></li>
-          <li v-if="salesDisclosureUrl">
-            <a :href="salesDisclosureUrl" target="_blank" rel="noopener noreferrer">特定商取引法に基づく表示</a>
+          <li>
+            <a v-if="termsUrl" :href="termsUrl" target="_blank" rel="noopener noreferrer">利用規約</a>
+            <router-link v-else to="/contact" title="公開準備中">利用規約</router-link>
+          </li>
+          <li>
+            <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer">プライバシーポリシー</a>
+            <router-link v-else to="/contact" title="公開準備中">プライバシーポリシー</router-link>
+          </li>
+          <li>
+            <a v-if="salesDisclosureUrl" :href="salesDisclosureUrl" target="_blank" rel="noopener noreferrer">特定商取引法に基づく表示</a>
+            <router-link v-else to="/contact" title="公開準備中">特定商取引法に基づく表示</router-link>
           </li>
           <li><router-link to="/contact">お問い合わせ</router-link></li>
         </ul>

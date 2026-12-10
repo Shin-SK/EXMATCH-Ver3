@@ -18,4 +18,8 @@
   align-items: stretch;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+
+  @media (min-width: 768px) {
+    max-width: 100%;
+  }
 }

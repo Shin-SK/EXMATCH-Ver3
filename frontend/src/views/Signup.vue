@@ -108,13 +108,15 @@ async function submit() {
 </script>
 
 <template>
-  <div class="auth-page auth-page--embedded">
+  <div class="auth-page auth-page--embedded auth-page--signup">
     <header class="auth-brand">
-      <router-link :to="{ name: 'home' }" class="auth-brand__logo">EXMATCH</router-link>
+      <router-link :to="{ name: 'home' }" class="auth-brand__logo" aria-label="EXMATCH ホーム">
+        <img src="/img/logo.svg" alt="EXMATCH" class="auth-brand__logo-img" />
+      </router-link>
       <p class="auth-brand__sub">30秒のかんたん登録ですぐにお相手を見られます</p>
     </header>
 
-    <section class="auth-card" aria-labelledby="signup-heading">
+    <section class="auth-card signup-card" aria-labelledby="signup-heading">
       <div class="signup-head">
         <span class="signup-badge">
           <IconSparkles :size="14" :stroke-width="2" aria-hidden="true" />
@@ -257,15 +259,12 @@ async function submit() {
             required
           />
           <span class="signup-consent__text">
-            <template v-if="termsUrl && privacyUrl">
-              <a :href="termsUrl" target="_blank" rel="noopener noreferrer" @click.stop>利用規約</a>
-              および
-              <a :href="privacyUrl" target="_blank" rel="noopener noreferrer" @click.stop>プライバシーポリシー</a>
-              に同意します
-            </template>
-            <template v-else>
-              利用規約およびプライバシーポリシーに同意します
-            </template>
+            <a v-if="termsUrl" :href="termsUrl" target="_blank" rel="noopener noreferrer" @click.stop>利用規約</a>
+            <span v-else class="signup-consent__term">利用規約</span>
+            および
+            <a v-if="privacyUrl" :href="privacyUrl" target="_blank" rel="noopener noreferrer" @click.stop>プライバシーポリシー</a>
+            <span v-else class="signup-consent__term">プライバシーポリシー</span>
+            に同意します
           </span>
         </label>
 
