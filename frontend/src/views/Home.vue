@@ -185,8 +185,8 @@ const FAQS = [
 
 const NAV_LINKS = [
   { href: '#features', label: 'EXMATCHの特徴' },
-  { href: '#voices', label: 'お客様の声' },
   { href: '#preview', label: 'お相手イメージ' },
+  { href: '#voices', label: 'お客様の声' },
   { href: '#price', label: 'ご利用料金' },
   { href: '#security', label: '安心・安全' },
   { href: '#faq', label: 'よくある質問' },

@@ -4,6 +4,7 @@ import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   IconAlertCircle,
+  IconArrowLeft,
   IconEye,
   IconEyeOff,
   IconLoader2,
@@ -108,7 +109,16 @@ async function submit() {
 </script>
 
 <template>
-  <div class="auth-page auth-page--embedded auth-page--signup">
+  <div class="app-backdrop">
+    <div class="app-shell guest-shell">
+      <main class="main-scroll auth-scroll">
+        <div class="auth-topbar">
+          <router-link :to="{ name: 'home' }" class="auth-topbar__back">
+            <IconArrowLeft :size="18" :stroke-width="2" aria-hidden="true" />
+            <span>トップへ戻る</span>
+          </router-link>
+        </div>
+        <div class="auth-page auth-page--signup">
     <header class="auth-brand">
       <router-link :to="{ name: 'home' }" class="auth-brand__logo" aria-label="EXMATCH ホーム">
         <img src="/img/logo.svg" alt="EXMATCH" class="auth-brand__logo-img" />
@@ -280,6 +290,9 @@ async function submit() {
       <router-link class="auth-secondary-btn" :to="{ name: 'login' }">
         ログインへ
       </router-link>
+    </div>
+        </div>
+      </main>
     </div>
   </div>
 </template>

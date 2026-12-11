@@ -99,6 +99,9 @@ function goBack() {
 }
 
 .nf-card {
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
